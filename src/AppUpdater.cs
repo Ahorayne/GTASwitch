@@ -35,7 +35,9 @@ public sealed class ReleaseCheckResult
         Assets.FirstOrDefault(a => a.Name.Equals("GTASwitch.exe", StringComparison.OrdinalIgnoreCase));
 
     public ReleaseAssetInfo FarmBotExe =>
-        Assets.FirstOrDefault(a => a.Name.Equals("FarmBot ULTRA.exe", StringComparison.OrdinalIgnoreCase));
+        Assets.FirstOrDefault(a =>
+            a.Name.Equals("FarmBot ULTRA.exe", StringComparison.OrdinalIgnoreCase) ||
+            a.Name.Equals("FarmBot.ULTRA.exe", StringComparison.OrdinalIgnoreCase));
 
     public ReleaseAssetInfo PackZip =>
         Assets.FirstOrDefault(a => a.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
