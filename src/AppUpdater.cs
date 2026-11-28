@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -39,14 +40,67 @@ public sealed class ReleaseCheckResult
             a.Name.Equals("FarmBot ULTRA.exe", StringComparison.OrdinalIgnoreCase) ||
             a.Name.Equals("FarmBot.ULTRA.exe", StringComparison.OrdinalIgnoreCase));
 
+    public ReleaseAssetInfo FarmBotPatchZip =>
+        Assets.FirstOrDefault(a => a.Name.Equals("FarmBot_Patch.zip", StringComparison.OrdinalIgnoreCase));
+
     public ReleaseAssetInfo PackZip =>
-        Assets.FirstOrDefault(a => a.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
+        Assets.FirstOrDefault(a =>
+            a.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) &&
+            !a.Name.Equals("FarmBot_Patch.zip", StringComparison.OrdinalIgnoreCase));
 }
 
 public static class AppUpdater
 {
-    public const string CurrentVersion = "1.2.2";
+    public const string CurrentVersion = "1.2.3";
+    public const string MinFarmBotEngineVersion = "1.2.3";
     public const string DefaultGitHubRepo = "Ahorayne/GTASwitch";
+
+    public static string FormatBytes(long bytes)
+    {
+        if (bytes < 0) bytes = 0;
+        if (bytes < 1024)
+            return $"{bytes} Б";
+        if (bytes < 1024 * 1024)
+            return $"{(bytes / 1024.0).ToString("0", CultureInfo.InvariantCulture)} КБ";
+        return $"{(bytes / 1024.0 / 1024.0).ToString("0.00", CultureInfo.InvariantCulture)} МБ";
+    }
+
+    public static string GetInstalledFarmBotEngineVersion(string rootDir)
+    {
+        try
+        {
+            var p = Path.Combine(rootDir, "farmbot_patch", "engine.ver");
+            return File.Exists(p) ? (File.ReadAllText(p, Encoding.UTF8) ?? "").Trim() : "";
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    public static bool NeedsFullFarmBotEngine(string rootDir, ReleaseCheckResult release)
+    {
+        var botPath = Path.Combine(rootDir, "FarmBot ULTRA.exe");
+        if (!File.Exists(botPath)) return true;
+        if (release == null) return false;
+
+        if (release.FarmBotPatchZip != null)
+        {
+            var installedVer = ParseVersionSafe(GetInstalledFarmBotEngineVersion(rootDir));
+            if (installedVer >= ParseVersionSafe(MinFarmBotEngineVersion))
+                return false;
+
+            if (release.FarmBotExe != null && release.FarmBotExe.Size > 0 && new FileInfo(botPath).Length == release.FarmBotExe.Size)
+                return false;
+
+            return true;
+        }
+
+        if (release.FarmBotExe != null && release.FarmBotExe.Size > 0)
+            return new FileInfo(botPath).Length != release.FarmBotExe.Size;
+
+        return false;
+    }
 
     static readonly HttpClient Http = CreateClient();
 
@@ -174,7 +228,7 @@ public static class AppUpdater
                 if (pct != lastPct && (pct % 5 == 0 || pct == 100))
                 {
                     lastPct = pct;
-                    progress?.Invoke($"Скачивание {label}: {pct}% ({read / 1024.0 / 1024.0:0.1} / {total / 1024.0 / 1024.0:0.1} МБ)…");
+                    progress?.Invoke($"Скачивание {label}: {pct}% ({FormatBytes(read)} / {FormatBytes(total)})…");
                 }
             }
         }
@@ -281,14 +335,65 @@ public static class AppUpdater
         }
 
         // 2. Обновляем FarmBot ULTRA.exe если он был скачан
+        var targetBot = Path.Combine(rootDir, "FarmBot ULTRA.exe");
+        var patchDir = Path.Combine(rootDir, "farmbot_patch");
         if (File.Exists(stagedBot))
         {
-            var targetBot = Path.Combine(rootDir, "FarmBot ULTRA.exe");
             foreach (var p in Process.GetProcessesByName("FarmBot ULTRA"))
             {
                 try { p.Kill(true); p.WaitForExit(3000); } catch { }
             }
             File.Move(stagedBot, targetBot, overwrite: true);
+            Directory.CreateDirectory(patchDir);
+            File.WriteAllText(Path.Combine(patchDir, "engine.ver"), release.CleanVersion, new UTF8Encoding(false));
+        }
+        else if (File.Exists(targetBot) && release.FarmBotExe != null && release.FarmBotExe.Size > 0 && new FileInfo(targetBot).Length == release.FarmBotExe.Size)
+        {
+            var curEngine = ParseVersionSafe(GetInstalledFarmBotEngineVersion(rootDir));
+            if (curEngine < ParseVersionSafe(MinFarmBotEngineVersion))
+            {
+                Directory.CreateDirectory(patchDir);
+                File.WriteAllText(Path.Combine(patchDir, "engine.ver"), release.CleanVersion, new UTF8Encoding(false));
+            }
+        }
+
+        // 2b. Докачиваем лёгкий патч скриптов (~20 КБ), если он есть в релизе и установлен движок
+        if (release.FarmBotPatchZip != null && File.Exists(targetBot))
+        {
+            var tmpPatchZip = Path.Combine(rootDir, "farmbot_patch.tmp.zip");
+            try
+            {
+                progress?.Invoke($"Скачиваю лёгкий патч FarmBot ({FormatBytes(release.FarmBotPatchZip.Size)})…");
+                await DownloadFileAsync(release.FarmBotPatchZip.DownloadUrl, tmpPatchZip, release.FarmBotPatchZip.Size, "FarmBot_Patch.zip", progress, ct).ConfigureAwait(false);
+
+                foreach (var p in Process.GetProcessesByName("FarmBot ULTRA"))
+                {
+                    try { p.Kill(true); p.WaitForExit(3000); } catch { }
+                }
+
+                Directory.CreateDirectory(patchDir);
+                var patchRootFull = Path.GetFullPath(patchDir);
+                if (!patchRootFull.EndsWith(Path.DirectorySeparatorChar))
+                    patchRootFull += Path.DirectorySeparatorChar;
+
+                using (var za = ZipFile.OpenRead(tmpPatchZip))
+                {
+                    foreach (var entry in za.Entries)
+                    {
+                        if (string.IsNullOrEmpty(entry.Name)) continue;
+                        var destPath = Path.GetFullPath(Path.Combine(patchDir, entry.FullName));
+                        if (!destPath.StartsWith(patchRootFull, StringComparison.OrdinalIgnoreCase))
+                            throw new Exception($"Небезопасный путь в архиве патча: {entry.FullName}");
+                        Directory.CreateDirectory(Path.GetDirectoryName(destPath)!);
+                        entry.ExtractToFile(destPath, overwrite: true);
+                    }
+                }
+                File.WriteAllText(Path.Combine(patchDir, "patch.ver"), release.CleanVersion, new UTF8Encoding(false));
+            }
+            finally
+            {
+                try { if (File.Exists(tmpPatchZip)) File.Delete(tmpPatchZip); } catch { }
+            }
         }
 
         // 3. Атомарно заменяем запущенный GTASwitch.exe (NTFS позволяет переименовать запущенный EXE!)

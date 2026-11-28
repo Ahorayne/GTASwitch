@@ -3474,12 +3474,22 @@ public partial class MainWindow
                 cachedLatestRelease = foundRelease;
 
                 bool hasBotAsset = foundRelease.FarmBotExe != null || foundRelease.PackZip != null;
-                var localBotPath = Path.Combine(core.Root, "FarmBot ULTRA.exe");
-                bool localBotMissingOrDiff = !File.Exists(localBotPath) ||
-                    (foundRelease.FarmBotExe != null && foundRelease.FarmBotExe.Size > 0 && new FileInfo(localBotPath).Length != foundRelease.FarmBotExe.Size);
+                bool needsEngine = AppUpdater.NeedsFullFarmBotEngine(core.Root, foundRelease);
 
                 chkIncludeBot.IsEnabled = hasBotAsset;
-                chkIncludeBot.IsChecked = hasBotAsset && localBotMissingOrDiff;
+                chkIncludeBot.IsChecked = hasBotAsset && needsEngine;
+                if (foundRelease.FarmBotPatchZip != null)
+                {
+                    var botSz = foundRelease.FarmBotExe != null ? AppUpdater.FormatBytes(foundRelease.FarmBotExe.Size) : "~108 МБ";
+                    var patchSz = AppUpdater.FormatBytes(foundRelease.FarmBotPatchZip.Size);
+                    chkIncludeBot.Content = needsEngine
+                        ? $"Также обновить движок FarmBot ULTRA.exe ({botSz}) — нужно 1 раз для лёгких патчей по ~20 КБ"
+                        : $"Перекачать полный движок FarmBot ULTRA.exe ({botSz}) — не нужно, лёгкий патч ({patchSz}) поставится сам";
+                }
+                else
+                {
+                    chkIncludeBot.Content = "Также обновить / докачать FarmBot ULTRA.exe";
+                }
 
                 if (foundRelease.IsNewer)
                 {
@@ -3495,11 +3505,17 @@ public partial class MainWindow
                 }
 
                 var assetsSummary = foundRelease.Assets.Count > 0
-                    ? string.Join("\r\n", foundRelease.Assets.Select(a => $"  • {a.Name} ({a.Size / 1024.0 / 1024.0:0.2} МБ)"))
+                    ? string.Join("\r\n", foundRelease.Assets.Select(a => $"  • {a.Name} ({AppUpdater.FormatBytes(a.Size)})"))
                     : "  (нет прикреплённых файлов)";
+                long downloadEstimate = (foundRelease.GtaSwitchExe?.Size ?? 0)
+                    + (foundRelease.FarmBotPatchZip != null && !needsEngine ? foundRelease.FarmBotPatchZip.Size : 0)
+                    + (chkIncludeBot.IsChecked == true ? (foundRelease.FarmBotExe?.Size ?? 0) : 0);
+                var estimateNote = downloadEstimate > 0
+                    ? $"\r\nБудет скачано сейчас: ~{AppUpdater.FormatBytes(downloadEstimate)}"
+                    : "";
                 detailsBox.Text =
                     $"Установлено: v{AppUpdater.CurrentVersion}\r\n" +
-                    $"Последний релиз на GitHub: {foundRelease.TagName} — {foundRelease.Title}\r\n" +
+                    $"Последний релиз на GitHub: {foundRelease.TagName} — {foundRelease.Title}{estimateNote}\r\n" +
                     $"Файлы релиза:\r\n{assetsSummary}\r\n\r\n" +
                     (string.IsNullOrWhiteSpace(foundRelease.Body) ? "" : $"Что нового:\r\n{foundRelease.Body}");
 
