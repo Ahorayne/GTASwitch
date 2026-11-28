@@ -28,6 +28,7 @@ public class OrdersLocalState
     public HashSet<string> StartedIds { get; set; } = new();
     public HashSet<string> HiddenIds { get; set; } = new();
     public HashSet<long> AiRepliedMsgIds { get; set; } = new();
+    public HashSet<long> AiOwnSentMsgIds { get; set; } = new();
     public Dictionary<long, string> ManualChats { get; set; } = new();
     public Dictionary<long, long> ManualResumeAfterMsgId { get; set; } = new();
     public Dictionary<long, string> KnownGtaChats { get; set; } = new();
@@ -614,10 +615,10 @@ public sealed class FunPayDirectClient
         await SendChatMessageRawAsync(chatNode, targetNode, text);
     }
 
-    public Task SendChatMessageByIdAsync(long chatId, string text) =>
+    public Task<long> SendChatMessageByIdAsync(long chatId, string text) =>
         SendChatMessageRawAsync(chatId.ToString(CultureInfo.InvariantCulture), chatId, text);
 
-    async Task SendChatMessageRawAsync(string chatKey, object targetNode, string text)
+    async Task<long> SendChatMessageRawAsync(string chatKey, object targetNode, string text)
     {
         if (string.IsNullOrEmpty(CsrfToken))
             throw new Exception("Нет активной сессии FunPay.");
@@ -647,12 +648,30 @@ public sealed class FunPayDirectClient
         resp.EnsureSuccessStatusCode();
         var json = await resp.Content.ReadAsStringAsync();
 
+        long sentMsgId = 0;
         using var doc = JsonDocument.Parse(json);
         if (doc.RootElement.TryGetProperty("response", out var rEl) && rEl.ValueKind == JsonValueKind.Object)
         {
             if (rEl.TryGetProperty("error", out var errEl) && errEl.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(errEl.GetString()))
                 throw new Exception("FunPay: " + errEl.GetString());
         }
+        if (doc.RootElement.TryGetProperty("objects", out var objsEl) && objsEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var obj in objsEl.EnumerateArray())
+            {
+                if (obj.TryGetProperty("type", out var tEl) && tEl.GetString() == "chat_node" &&
+                    obj.TryGetProperty("data", out var dEl) && dEl.ValueKind == JsonValueKind.Object &&
+                    dEl.TryGetProperty("messages", out var msgsEl) && msgsEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var m in msgsEl.EnumerateArray())
+                    {
+                        if (m.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.Number)
+                            sentMsgId = Math.Max(sentMsgId, idEl.GetInt64());
+                    }
+                }
+            }
+        }
+        return sentMsgId;
     }
 
     public async Task<List<ChatBookmarkDto>> FetchChatBookmarksAsync()
@@ -801,7 +820,7 @@ public sealed class FunPayDirectClient
             foreach (var c in bookmarks)
             {
                 if (c.NodeMsgId > 0) seenMap[c.ChatId] = c.NodeMsgId;
-                if (result.Count < 3 && c.NodeMsgId > 0 && !repliedIds.Contains(c.NodeMsgId))
+                if (result.Count < 5 && c.NodeMsgId > 0)
                     result.Add(c);
             }
             baselineReady = true;
@@ -813,7 +832,8 @@ public sealed class FunPayDirectClient
             foreach (var c in bookmarks)
             {
                 if (c.NodeMsgId <= 0) continue;
-                if (c.Unread && !repliedIds.Contains(c.NodeMsgId))
+                bool cardinalJustReplied = c.LastByBot && IsCardinalAutoMessage(c.LastMsg);
+                if ((c.Unread || cardinalJustReplied) && !repliedIds.Contains(c.NodeMsgId))
                     result.Add(c);
                 seenMap[c.ChatId] = c.NodeMsgId;
             }
@@ -1275,11 +1295,111 @@ public sealed class FunPayDirectClient
         return filtered;
     }
 
+    public static bool IsBareBotCommand(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        var s = StripInvisible(text).Trim();
+        return Regex.IsMatch(s, @"^![\p{L}\p{N}_-]{1,25}$");
+    }
+
+    public static bool IsCardinalAutoMessage(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        var s = StripInvisible(text).Trim();
+        if (s.StartsWith("🌸", StringComparison.Ordinal) ||
+            s.StartsWith("💮", StringComparison.Ordinal) ||
+            s.StartsWith("🤍", StringComparison.Ordinal) ||
+            s.StartsWith("⌛", StringComparison.Ordinal) ||
+            s.StartsWith("💎", StringComparison.Ordinal) ||
+            s.StartsWith("🫧", StringComparison.Ordinal) ||
+            Regex.IsMatch(s, @"^\[\d+/\d+\]"))
+            return true;
+        if (s.Contains("!аренда", StringComparison.OrdinalIgnoreCase) ||
+            s.Contains("!кредиты", StringComparison.OrdinalIgnoreCase) ||
+            (s.Contains("!гта", StringComparison.OrdinalIgnoreCase) && s.Contains('•')) ||
+            s.Contains("ИНФОРМАЦИЯ О НАЧИСЛЕНИИ ВАЛЮТЫ", StringComparison.OrdinalIgnoreCase) ||
+            s.Contains("Оставьте отзыв, пожалуйста", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return false;
+    }
+
+    public static List<ChatMsg> FindPendingBuyerMessages(
+        List<ChatMsg> recent,
+        long myUserId,
+        HashSet<long> repliedIds,
+        HashSet<long> ownSentIds,
+        TimeSpan maxBuyerMsgAge,
+        DateTimeOffset nowUtc)
+    {
+        var pending = new List<ChatMsg>();
+        if (recent == null || recent.Count == 0 || myUserId <= 0)
+            return pending;
+        repliedIds ??= new HashSet<long>();
+        ownSentIds ??= new HashSet<long>();
+
+        for (int i = recent.Count - 1; i >= 0; i--)
+        {
+            var m = recent[i];
+            if (m.Author == 0)
+                continue;
+
+            if (m.Author == myUserId)
+            {
+                if (!m.ByBot)
+                    break;
+                if (ownSentIds.Contains(m.Id))
+                    break;
+                if (IsCardinalAutoMessage(m.Text))
+                    continue;
+
+                ChatMsg prevBuyer = null;
+                for (int j = i - 1; j >= 0; j--)
+                {
+                    if (recent[j].Author != myUserId && recent[j].Author != 0)
+                    {
+                        prevBuyer = recent[j];
+                        break;
+                    }
+                    if (recent[j].Author == myUserId && !IsCardinalAutoMessage(recent[j].Text))
+                        break;
+                }
+                bool isInstantExternalBot = prevBuyer != null
+                    && !repliedIds.Contains(prevBuyer.Id)
+                    && m.SentAtUtc.HasValue
+                    && prevBuyer.SentAtUtc.HasValue
+                    && Math.Abs((m.SentAtUtc.Value - prevBuyer.SentAtUtc.Value).TotalSeconds) <= 6.0;
+                if (isInstantExternalBot)
+                    continue;
+
+                break;
+            }
+
+            if (repliedIds.Contains(m.Id))
+                break;
+            if (m.SentAtUtc.HasValue && (nowUtc - m.SentAtUtc.Value) > maxBuyerMsgAge)
+                break;
+            if (IsBareBotCommand(m.Text))
+                continue;
+
+            pending.Add(m);
+        }
+
+        pending.Reverse();
+        return pending;
+    }
+
     public static string BuildTranscript(IEnumerable<ChatMsg> msgs, long myUserId, int maxChars = 12000)
     {
         if (msgs == null) return "";
         var lines = msgs.Select(m =>
-            (m.Author == myUserId ? "Продавец: " : m.Author == 0 ? "Система: " : "Покупатель: ") + m.Text).ToList();
+        {
+            var prefix = m.Author == myUserId
+                ? (m.ByBot && IsCardinalAutoMessage(m.Text) ? "Авто-меню бота (шаблон): " : "Продавец: ")
+                : m.Author == 0
+                    ? "Система: "
+                    : "Покупатель: ";
+            return prefix + m.Text;
+        }).ToList();
         if (lines.Count == 0) return "";
 
         var picked = new List<string>(lines.Count);
@@ -3727,6 +3847,7 @@ public partial class MainWindow
         try
         {
             localOrderState.AiRepliedMsgIds ??= new();
+            localOrderState.AiOwnSentMsgIds ??= new();
             localOrderState.ManualChats ??= new();
             localOrderState.ManualResumeAfterMsgId ??= new();
             localOrderState.KnownGtaChats ??= new();
@@ -3764,8 +3885,9 @@ public partial class MainWindow
                     continue;
                 }
 
+                var nowUtc = DateTimeOffset.UtcNow;
                 var msgs = await fpClient.FetchChatHistoryByIdAsync(chat.ChatId);
-                var recent = FunPayDirectClient.FilterMessagesByWindow(msgs, TimeSpan.FromHours(24), DateTimeOffset.UtcNow, fallbackCount: 18);
+                var recent = FunPayDirectClient.FilterMessagesByWindow(msgs, TimeSpan.FromHours(24), nowUtc, fallbackCount: 18);
                 var lastMsg = recent.LastOrDefault();
                 if (lastMsg == null)
                 {
@@ -3789,19 +3911,39 @@ public partial class MainWindow
                     }
                 }
 
-                if (lastMsg.Author == fpClient.MyUserId || lastMsg.Author == 0)
+                var maxPendingAge = forceCheckTopRead ? TimeSpan.FromHours(12) : TimeSpan.FromMinutes(45);
+                var pendingBuyerMsgs = FunPayDirectClient.FindPendingBuyerMessages(
+                    recent,
+                    fpClient.MyUserId,
+                    localOrderState.AiRepliedMsgIds,
+                    localOrderState.AiOwnSentMsgIds,
+                    maxPendingAge,
+                    nowUtc);
+
+                void MarkTurnHandled()
+                {
+                    localOrderState.AiRepliedMsgIds.Add(chat.NodeMsgId);
+                    foreach (var pm in pendingBuyerMsgs)
+                        localOrderState.AiRepliedMsgIds.Add(pm.Id);
+                }
+
+                if (pendingBuyerMsgs.Count == 0)
                 {
                     localOrderState.AiRepliedMsgIds.Add(chat.NodeMsgId);
                     SaveLocalOrdersState();
                     if (forceCheckTopRead)
-                        AppendLog($"[ИИ-чат {chat.Username}] Пропущено (последнее сообщение от продавца/системы).");
+                        AppendLog($"[ИИ-чат {chat.Username}] Пропущено (нет новых неотвеченных вопросов покупателя).");
                     continue;
                 }
 
-                var lastBuyerLine = string.IsNullOrWhiteSpace(lastMsg.Text) ? chat.LastMsg : lastMsg.Text;
+                var targetBuyerMsg = pendingBuyerMsgs[^1];
+                var combinedBuyerText = string.Join("\n", pendingBuyerMsgs
+                    .Select(m => (m.Text ?? "").Trim())
+                    .Where(s => !string.IsNullOrEmpty(s)));
+                var lastBuyerLine = string.IsNullOrWhiteSpace(combinedBuyerText) ? chat.LastMsg : combinedBuyerText;
                 if (OrderAiParser.IsOffTopicOrInjection(lastBuyerLine))
                 {
-                    localOrderState.AiRepliedMsgIds.Add(chat.NodeMsgId);
+                    MarkTurnHandled();
                     SaveLocalOrdersState();
                     AppendLog($"[ИИ-чат {chat.Username}] Пропущено (оффтоп/фильтр): {lastBuyerLine}");
                     continue;
@@ -3814,8 +3956,9 @@ public partial class MainWindow
 
                 var myLots = await fpClient.FetchMyLotsAsync();
                 var viewing = await fpClient.FetchChatViewingAsync(chat.ChatId);
+                var pendingIds = pendingBuyerMsgs.Select(m => m.Id).ToHashSet();
                 var filteredHistory = recent.Where(m =>
-                    m.Id == lastMsg.Id ||
+                    pendingIds.Contains(m.Id) ||
                     m.Author == fpClient.MyUserId ||
                     m.Author == 0 ||
                     !OrderAiParser.IsPromptInjection(m.Text));
@@ -3846,7 +3989,7 @@ public partial class MainWindow
                 {
                     if (!string.IsNullOrWhiteSpace(viewing.LookingLink))
                         localOrderState.KnownGtaChats.Remove(chat.ChatId);
-                    localOrderState.AiRepliedMsgIds.Add(chat.NodeMsgId);
+                    MarkTurnHandled();
                     SaveLocalOrdersState();
                     AppendLog($"[ИИ-чат {chat.Username}] Пропущено ({matchReason})");
                     continue;
@@ -3867,12 +4010,17 @@ public partial class MainWindow
                     gtaCmdMentioned,
                     sellerCatalog);
 
-                localOrderState.AiRepliedMsgIds.Add(chat.NodeMsgId);
-                SaveLocalOrdersState();
+                MarkTurnHandled();
 
                 if (decision.ShouldReply && !string.IsNullOrWhiteSpace(decision.Reply))
                 {
-                    await fpClient.SendChatMessageByIdAsync(chat.ChatId, decision.Reply);
+                    var sentMsgId = await fpClient.SendChatMessageByIdAsync(chat.ChatId, decision.Reply);
+                    if (sentMsgId > 0)
+                    {
+                        localOrderState.AiOwnSentMsgIds.Add(sentMsgId);
+                        localOrderState.AiRepliedMsgIds.Add(sentMsgId);
+                    }
+                    SaveLocalOrdersState();
                     AppendLog($"[ИИ-чат {chat.Username}] ({matchReason}) → Ответ: {decision.Reply}");
                     if (aiChatStatus != null)
                     {
@@ -3882,6 +4030,7 @@ public partial class MainWindow
                 }
                 else
                 {
+                    SaveLocalOrdersState();
                     AppendLog($"[ИИ-чат {chat.Username}] Без ответа ({decision.Reason}): {lastBuyerLine}");
                 }
             }
