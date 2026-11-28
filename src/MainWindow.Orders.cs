@@ -2175,6 +2175,13 @@ public partial class MainWindow
             chkAutoSwapFiles.IsChecked = core.Cfg.AutoSwapFiles;
             chkAutoCliProxy.IsChecked = core.Cfg.AutoStartCliProxy;
             chkShowCliProxyConsole.IsChecked = core.Cfg.ShowCliProxyConsole;
+            if (cliProxyUpstreamBox != null)
+            {
+                var pUrl = !string.IsNullOrWhiteSpace(core.Cfg.CliProxyUpstreamProxy)
+                    ? core.Cfg.CliProxyUpstreamProxy
+                    : (cliProxy?.ReadUpstreamProxyUrl() ?? "");
+                cliProxyUpstreamBox.Text = pUrl;
+            }
             chkAutoStartWindows.IsChecked = core.Cfg.AutoStartWithWindows || TrayManager.IsWindowsAutostartEnabled();
             chkMinimizeToTray.IsChecked = core.Cfg.MinimizeToTray;
             chkSoundNotify.IsChecked = core.Cfg.SoundNotifications;
@@ -2330,10 +2337,26 @@ public partial class MainWindow
             }
         }
 
+        if (cliProxyUpstreamBox != null)
+        {
+            var cfgProxy = cliProxy.ReadUpstreamProxyUrl();
+            var curProxy = (cliProxyUpstreamBox.Text ?? "").Trim();
+            if (forceOverwrite || (string.IsNullOrEmpty(curProxy) && !string.IsNullOrEmpty(cfgProxy)))
+            {
+                if (!string.Equals(curProxy, cfgProxy, StringComparison.Ordinal))
+                {
+                    cliProxyUpstreamBox.Text = cfgProxy;
+                    changed = true;
+                }
+            }
+        }
+
         if (changed && core != null && SelectedAiProvider() == "CLIProxyAPI")
         {
             core.Cfg.AiBaseUrl = aiBaseUrlBox?.Text?.Trim() ?? endpoint;
             core.Cfg.AiApiKey = aiKeyBox?.Text?.Trim() ?? cfgKey;
+            if (cliProxyUpstreamBox != null)
+                core.Cfg.CliProxyUpstreamProxy = CliProxyManager.NormalizeProxyUrl(cliProxyUpstreamBox.Text);
             core.SaveConfig();
             OrderAiParser.ClearCache();
             AppendLog($"[CLIProxyAPI] Подхвачен config.yaml ({cfgPath}) · порт {port}");
@@ -2414,6 +2437,18 @@ public partial class MainWindow
         core.Cfg.AutoSwapFiles = chkAutoSwapFiles.IsChecked == true;
         core.Cfg.AutoStartCliProxy = chkAutoCliProxy.IsChecked == true;
         core.Cfg.ShowCliProxyConsole = chkShowCliProxyConsole.IsChecked == true;
+        var normProxy = CliProxyManager.NormalizeProxyUrl(cliProxyUpstreamBox?.Text ?? "");
+        if (cliProxyUpstreamBox != null && !string.Equals(cliProxyUpstreamBox.Text?.Trim() ?? "", normProxy, StringComparison.Ordinal))
+            cliProxyUpstreamBox.Text = normProxy;
+        core.Cfg.CliProxyUpstreamProxy = normProxy;
+        if (prov == "CLIProxyAPI" && cliProxy != null && cliProxy.ApplyUpstreamProxyUrl(normProxy, out _, out _, out bool proxyChanged) && proxyChanged)
+        {
+            AppendLog($"[CLIProxyAPI] Прокси обновлён: {CliProxyManager.MaskProxyForLog(normProxy)}");
+            if (cliProxy.IsRunning)
+            {
+                try { cliProxy.RestartHeadless(); } catch { }
+            }
+        }
         core.Cfg.MinimizeToTray = chkMinimizeToTray.IsChecked == true;
         core.Cfg.SoundNotifications = chkSoundNotify.IsChecked == true;
         if (updateRepoBox != null) core.Cfg.UpdateRepo = AppUpdater.NormalizeRepo(updateRepoBox.Text);
@@ -2571,6 +2606,12 @@ public partial class MainWindow
         if (cliProxy == null) return;
         try
         {
+            if (cliProxyUpstreamBox != null)
+            {
+                cliProxy.ApplyUpstreamProxyUrl(cliProxyUpstreamBox.Text, out var normP, out _, out _);
+                core.Cfg.CliProxyUpstreamProxy = normP;
+                core.SaveConfig();
+            }
             cliProxy.Start(core.Cfg.ShowCliProxyConsole);
             SyncCliProxyFromLocalConfig(forceOverwrite: false);
             var (port, _, _) = cliProxy.ReadLocalProxySettings();
@@ -3179,6 +3220,12 @@ public partial class MainWindow
         var flag = fe.Tag as string ?? "--login";
         try
         {
+            if (cliProxyUpstreamBox != null)
+            {
+                cliProxy.ApplyUpstreamProxyUrl(cliProxyUpstreamBox.Text, out var normP, out _, out _);
+                core.Cfg.CliProxyUpstreamProxy = normP;
+                core.SaveConfig();
+            }
             cliProxy.RunOAuthLogin(flag);
             AppendLog($"[CLIProxyAPI] Открыто окно входа OAuth ({flag}).");
         }
@@ -3186,6 +3233,91 @@ public partial class MainWindow
         {
             AppendLog("[CLIProxyAPI] Ошибка OAuth: " + ex.Message);
             MessageBox.Show(this, ex.Message, "CLIProxyAPI OAuth", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    async void CliProxyTestProxy_Click(object sender, RoutedEventArgs e)
+    {
+        if (btnCliTestProxy != null) btnCliTestProxy.IsEnabled = false;
+        if (cliProxyUpstreamHint != null)
+        {
+            cliProxyUpstreamHint.Text = "Проверяю подключение через прокси…";
+            cliProxyUpstreamHint.Foreground = Res("InfoBrush");
+        }
+        try
+        {
+            var raw = cliProxyUpstreamBox?.Text ?? "";
+            var norm = CliProxyManager.NormalizeProxyUrl(raw);
+            if (cliProxyUpstreamBox != null && !string.IsNullOrEmpty(norm) && !string.Equals(raw.Trim(), norm, StringComparison.Ordinal))
+                cliProxyUpstreamBox.Text = norm;
+
+            var (ok, ip, country, err) = await CliProxyManager.TestProxyAsync(norm);
+            if (cliProxyUpstreamHint != null)
+            {
+                if (ok)
+                {
+                    var loc = string.IsNullOrWhiteSpace(country) ? "" : $" ({country})";
+                    cliProxyUpstreamHint.Text = $"✔ Прокси работает: внешний IP {ip}{loc}";
+                    cliProxyUpstreamHint.Foreground = Res("OkBrush");
+                }
+                else
+                {
+                    cliProxyUpstreamHint.Text = "✖ Прокси не отвечает: " + err;
+                    cliProxyUpstreamHint.Foreground = Res("ErrBrush");
+                }
+            }
+        }
+        finally
+        {
+            if (btnCliTestProxy != null) btnCliTestProxy.IsEnabled = true;
+        }
+    }
+
+    void CliProxyApplyProxy_Click(object sender, RoutedEventArgs e)
+    {
+        if (cliProxy == null) return;
+        try
+        {
+            var raw = cliProxyUpstreamBox?.Text ?? "";
+            if (!cliProxy.ApplyUpstreamProxyUrl(raw, out var norm, out var cfgPath, out _))
+            {
+                if (cliProxyUpstreamHint != null)
+                {
+                    cliProxyUpstreamHint.Text = "✖ Не найден config.yaml CLIProxyAPI (сначала нажми «⬇ Установить»).";
+                    cliProxyUpstreamHint.Foreground = Res("ErrBrush");
+                }
+                return;
+            }
+
+            if (cliProxyUpstreamBox != null) cliProxyUpstreamBox.Text = norm;
+            core.Cfg.CliProxyUpstreamProxy = norm;
+            core.SaveConfig();
+
+            bool restarted = false;
+            if (cliProxy.IsRunning)
+            {
+                cliProxy.RestartHeadless();
+                restarted = true;
+            }
+
+            AppendLog($"[CLIProxyAPI] Прокси в config.yaml: {CliProxyManager.MaskProxyForLog(norm)}" + (restarted ? " (перезапущен)" : ""));
+            if (cliProxyUpstreamHint != null)
+            {
+                cliProxyUpstreamHint.Text = string.IsNullOrEmpty(norm)
+                    ? "✔ Прокси отключён (прямое подключение)" + (restarted ? ", CLIProxyAPI перезапущен" : "")
+                    : $"✔ Прокси записан в config.yaml ({CliProxyManager.MaskProxyForLog(norm)})" + (restarted ? ", CLIProxyAPI перезапущен" : "");
+                cliProxyUpstreamHint.Foreground = Res("OkBrush");
+            }
+            UpdateCliProxyStatus();
+        }
+        catch (Exception ex)
+        {
+            AppendLog("[CLIProxyAPI] Ошибка применения прокси: " + ex.Message);
+            if (cliProxyUpstreamHint != null)
+            {
+                cliProxyUpstreamHint.Text = "✖ " + ex.Message;
+                cliProxyUpstreamHint.Foreground = Res("ErrBrush");
+            }
         }
     }
 

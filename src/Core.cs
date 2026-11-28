@@ -61,6 +61,7 @@ public class Config
     public bool ForceEnglish { get; set; } = true;
     public bool AutoStartCliProxy { get; set; } = false;
     public bool ShowCliProxyConsole { get; set; } = false;
+    public string CliProxyUpstreamProxy { get; set; } = "";
     public bool AutoStartWithWindows { get; set; } = false;
     public bool MinimizeToTray { get; set; } = true;
     public bool SoundNotifications { get; set; } = true;

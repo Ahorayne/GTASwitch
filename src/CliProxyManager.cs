@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
@@ -336,6 +337,272 @@ public sealed class CliProxyManager
         catch
         {
             return (8317, "", cfg);
+        }
+    }
+
+    public static string NormalizeProxyUrl(string raw)
+    {
+        var s = (raw ?? "").Trim().Trim('"', '\'').Trim();
+        if (string.IsNullOrEmpty(s)) return "";
+
+        if (Regex.IsMatch(s, @"^(https?|socks5h?)://", RegexOptions.IgnoreCase))
+            return s;
+
+        if (!s.Contains("://", StringComparison.Ordinal) && !s.Contains('@'))
+        {
+            var parts = s.Split(':');
+            if (parts.Length == 4 && int.TryParse(parts[1], out var p) && p > 0 && p <= 65535 &&
+                !string.IsNullOrWhiteSpace(parts[0]) && !string.IsNullOrWhiteSpace(parts[2]))
+            {
+                return $"socks5://{parts[2]}:{parts[3]}@{parts[0]}:{parts[1]}";
+            }
+        }
+
+        return "socks5://" + s;
+    }
+
+    public static string MaskProxyForLog(string rawProxyUrl)
+    {
+        if (string.IsNullOrWhiteSpace(rawProxyUrl)) return "(прямое подключение)";
+        return Regex.Replace(
+            rawProxyUrl.Trim(),
+            @"^((?:https?|socks5h?)://)([^:@/\s]+):([^@/\s]*)@",
+            "$1$2:***@",
+            RegexOptions.IgnoreCase);
+    }
+
+    public static string ParseProxyUrlFromYaml(string yaml)
+    {
+        if (string.IsNullOrWhiteSpace(yaml)) return "";
+        string topSection = "";
+        string topProxy = "";
+        string reqProxy = "";
+
+        foreach (var rawLine in yaml.Replace("\r\n", "\n").Split('\n'))
+        {
+            var trimmed = rawLine.Trim();
+            if (trimmed.Length == 0 || trimmed.StartsWith("#")) continue;
+
+            int indent = LeadingSpaces(rawLine);
+            if (indent == 0 && !trimmed.StartsWith("-"))
+            {
+                var colon = trimmed.IndexOf(':');
+                if (colon > 0)
+                {
+                    var key = trimmed[..colon].Trim();
+                    var val = trimmed[(colon + 1)..].Trim();
+                    topSection = key;
+                    if (key.Equals("proxy-url", StringComparison.OrdinalIgnoreCase))
+                        topProxy = UnquoteYaml(val);
+                }
+                continue;
+            }
+
+            if (topSection.Equals("requests", StringComparison.OrdinalIgnoreCase) && indent > 0 && !trimmed.StartsWith("-"))
+            {
+                var m = Regex.Match(trimmed, @"^proxy-url\s*:\s*(.*)$", RegexOptions.IgnoreCase);
+                if (m.Success)
+                    reqProxy = UnquoteYaml(m.Groups[1].Value);
+            }
+        }
+
+        return !string.IsNullOrEmpty(reqProxy) ? reqProxy : topProxy;
+    }
+
+    public static string UpdateProxyUrlInYaml(string yaml, string proxyUrl)
+    {
+        var eol = yaml.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var hasTrailingNewline = yaml.EndsWith("\n", StringComparison.Ordinal);
+        var lines = yaml.Replace("\r\n", "\n").Split('\n').ToList();
+        if (hasTrailingNewline && lines.Count > 0 && lines[^1] == "")
+            lines.RemoveAt(lines.Count - 1);
+
+        var escaped = (proxyUrl ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"");
+
+        // 1. Check top-level uncommented proxy-url first
+        for (int i = 0; i < lines.Count; i++)
+        {
+            var raw = lines[i];
+            var trimmed = raw.Trim();
+            if (trimmed.Length == 0 || trimmed.StartsWith("#")) continue;
+            if (LeadingSpaces(raw) == 0 && Regex.IsMatch(trimmed, @"^proxy-url\s*:", RegexOptions.IgnoreCase))
+            {
+                lines[i] = $"proxy-url: \"{escaped}\"";
+                return string.Join(eol, lines) + (hasTrailingNewline || lines.Count > 0 ? eol : "");
+            }
+        }
+
+        // 2. Check requests: section
+        int requestsHeaderIdx = -1;
+        int requestsSectionEnd = lines.Count;
+        int requestsChildIdx = -1;
+        string topSection = "";
+        for (int i = 0; i < lines.Count; i++)
+        {
+            var raw = lines[i];
+            var trimmed = raw.Trim();
+            if (trimmed.Length == 0 || trimmed.StartsWith("#")) continue;
+            int indent = LeadingSpaces(raw);
+            if (indent == 0 && !trimmed.StartsWith("-"))
+            {
+                if (requestsHeaderIdx >= 0)
+                {
+                    requestsSectionEnd = i;
+                    break;
+                }
+                var colon = trimmed.IndexOf(':');
+                topSection = colon > 0 ? trimmed[..colon].Trim() : "";
+                if (topSection.Equals("requests", StringComparison.OrdinalIgnoreCase))
+                    requestsHeaderIdx = i;
+                continue;
+            }
+            if (requestsHeaderIdx >= 0 && indent > 0 && !trimmed.StartsWith("-"))
+            {
+                if (Regex.IsMatch(trimmed, @"^proxy-url\s*:", RegexOptions.IgnoreCase))
+                {
+                    requestsChildIdx = i;
+                    break;
+                }
+            }
+        }
+
+        if (requestsChildIdx >= 0)
+        {
+            var indentStr = new string(' ', Math.Max(2, LeadingSpaces(lines[requestsChildIdx])));
+            lines[requestsChildIdx] = $"{indentStr}proxy-url: \"{escaped}\"";
+        }
+        else if (requestsHeaderIdx >= 0)
+        {
+            lines.Insert(Math.Min(requestsHeaderIdx + 1, requestsSectionEnd), $"  proxy-url: \"{escaped}\"");
+        }
+        else
+        {
+            bool isV8 = lines.Any(l => LeadingSpaces(l) == 0 && Regex.IsMatch(l.Trim(), @"^config-version\s*:", RegexOptions.IgnoreCase));
+            if (isV8)
+            {
+                lines.Add("requests:");
+                lines.Add($"  proxy-url: \"{escaped}\"");
+            }
+            else
+            {
+                lines.Add($"proxy-url: \"{escaped}\"");
+            }
+        }
+
+        return string.Join(eol, lines) + eol;
+    }
+
+    public string ReadUpstreamProxyUrl()
+    {
+        var cfg = ActiveConfigPath;
+        if (string.IsNullOrWhiteSpace(cfg) || !File.Exists(cfg)) return "";
+        try
+        {
+            return ParseProxyUrlFromYaml(File.ReadAllText(cfg, Encoding.UTF8));
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    public bool ApplyUpstreamProxyUrl(string rawProxyUrl, out string normalized, out string cfgPath, out bool changed)
+    {
+        normalized = NormalizeProxyUrl(rawProxyUrl);
+        cfgPath = ActiveConfigPath;
+        changed = false;
+        if (string.IsNullOrWhiteSpace(cfgPath)) return false;
+
+        if (string.Equals(cfgPath, ConfigPath, StringComparison.OrdinalIgnoreCase) && !File.Exists(cfgPath))
+            EnsureDefaultConfig();
+
+        if (!File.Exists(cfgPath)) return false;
+
+        var oldYaml = File.ReadAllText(cfgPath, Encoding.UTF8);
+        var oldVal = ParseProxyUrlFromYaml(oldYaml);
+        var newYaml = UpdateProxyUrlInYaml(oldYaml, normalized);
+        if (!string.Equals(oldYaml, newYaml, StringComparison.Ordinal))
+        {
+            File.WriteAllText(cfgPath, newYaml, new UTF8Encoding(false));
+            changed = !string.Equals(oldVal, normalized, StringComparison.Ordinal);
+        }
+        return true;
+    }
+
+    public static async Task<(bool ok, string ip, string country, string error)> TestProxyAsync(string rawProxyUrl, CancellationToken ct = default)
+    {
+        var normalized = NormalizeProxyUrl(rawProxyUrl);
+        if (string.IsNullOrEmpty(normalized))
+            return (false, "", "", "Укажи адрес прокси (например socks5://user:pass@ip:port или ip:port:user:pass).");
+
+        Uri uri;
+        try
+        {
+            uri = new Uri(normalized, UriKind.Absolute);
+        }
+        catch (Exception ex)
+        {
+            return (false, "", "", "Некорректный адрес прокси: " + ex.Message);
+        }
+
+        var cleanBuilder = new UriBuilder(uri) { UserName = "", Password = "" };
+        var webProxy = new WebProxy(cleanBuilder.Uri);
+        if (!string.IsNullOrEmpty(uri.UserInfo))
+        {
+            var idx = uri.UserInfo.IndexOf(':');
+            if (idx >= 0)
+            {
+                webProxy.Credentials = new NetworkCredential(
+                    Uri.UnescapeDataString(uri.UserInfo[..idx]),
+                    Uri.UnescapeDataString(uri.UserInfo[(idx + 1)..]));
+            }
+            else
+            {
+                webProxy.Credentials = new NetworkCredential(Uri.UnescapeDataString(uri.UserInfo), "");
+            }
+        }
+
+        using var handler = new SocketsHttpHandler
+        {
+            Proxy = webProxy,
+            UseProxy = true,
+            ConnectTimeout = TimeSpan.FromSeconds(10),
+        };
+        using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(12) };
+        http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "GTASwitch-ProxyCheck/1.0");
+
+        try
+        {
+            var json = await http.GetStringAsync("https://ipwho.is/", ct).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(json);
+            var r = doc.RootElement;
+            if (r.TryGetProperty("ip", out var ipEl) && ipEl.ValueKind == JsonValueKind.String)
+            {
+                var ip = ipEl.GetString() ?? "";
+                var cc = r.TryGetProperty("country_code", out var ccEl) ? ccEl.GetString() ?? "" : "";
+                var cn = r.TryGetProperty("country", out var cnEl) ? cnEl.GetString() ?? "" : "";
+                var countryLabel = !string.IsNullOrWhiteSpace(cc) && !string.IsNullOrWhiteSpace(cn) ? $"{cn} ({cc})" : (!string.IsNullOrWhiteSpace(cc) ? cc : cn);
+                if (!string.IsNullOrWhiteSpace(ip))
+                    return (true, ip, countryLabel, "");
+            }
+        }
+        catch
+        {
+            // fallback to ipify below
+        }
+
+        try
+        {
+            var json2 = await http.GetStringAsync("https://api.ipify.org?format=json", ct).ConfigureAwait(false);
+            using var doc2 = JsonDocument.Parse(json2);
+            var ip2 = doc2.RootElement.TryGetProperty("ip", out var ipEl2) ? ipEl2.GetString() ?? "" : "";
+            if (!string.IsNullOrWhiteSpace(ip2))
+                return (true, ip2, "", "");
+            return (false, "", "", "Прокси ответил пустым IP.");
+        }
+        catch (Exception ex)
+        {
+            return (false, "", "", ex.Message);
         }
     }
 

@@ -598,6 +598,19 @@
                     <Button Style="{StaticResource Small}" Content="Codex" Margin="0,0,6,6" Tag="--codex-login" Click="CliProxyLogin_Click"/>
                     <Button Style="{StaticResource Small}" Content="Claude" Margin="0,0,0,6" Tag="--claude-login" Click="CliProxyLogin_Click"/>
                   </WrapPanel>
+
+                  <StackPanel Margin="0,8,0,0">
+                    <TextBlock Text="Прокси для CLIProxyAPI (опционально, если Google пишет «User location is not supported» — SOCKS5 или HTTP: socks5://user:pass@ip:port или ip:port:user:pass)" Style="{StaticResource Sub}" FontSize="11.5" Margin="0,0,0,4" TextWrapping="Wrap"/>
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBox x:Name="cliProxyUpstreamBox" FontFamily="Consolas" FontSize="12" ToolTip="Оставь пустым для прямого подключения или вставь socks5://user:pass@ip:port, http://..., socks5://127.0.0.1:10808"/>
+                      <Button x:Name="btnCliTestProxy" Grid.Column="1" Style="{StaticResource Small}" Content="🌐 Проверить" Margin="6,0,0,0" Click="CliProxyTestProxy_Click"/>
+                      <Button Grid.Column="2" Style="{StaticResource Small}" Content="Применить" Margin="6,0,0,0" Click="CliProxyApplyProxy_Click"/>
+                    </Grid>
+                    <TextBlock x:Name="cliProxyUpstreamHint" Style="{StaticResource Sub}" FontSize="11.5" Margin="0,4,0,0"/>
+                  </StackPanel>
                 </StackPanel>
               </Border>
             </StackPanel>
