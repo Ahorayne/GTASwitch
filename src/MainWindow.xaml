@@ -1,0 +1,1006 @@
+<Window x:Class="GTASwitch.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="GTA Switcher" Width="1160" Height="780" MinWidth="960" MinHeight="620"
+        Background="{StaticResource Bg}" FontFamily="Segoe UI" FontSize="13"
+        WindowStartupLocation="CenterScreen" UseLayoutRounding="True" Icon="app.ico">
+  <Window.Resources>
+    <Style x:Key="Chip" TargetType="Border">
+      <Setter Property="Background" Value="{StaticResource Surface2}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource Border}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="Padding" Value="8,3"/>
+      <Setter Property="Margin" Value="0,0,6,0"/>
+    </Style>
+    <Style x:Key="ChipText" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+    </Style>
+    <Style x:Key="GuideH" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+      <Setter Property="FontSize" Value="15.5"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Margin" Value="0,0,0,8"/>
+    </Style>
+    <Style x:Key="GuideP" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+      <Setter Property="Foreground" Value="#C6CDD9"/><Setter Property="LineHeight" Value="20"/><Setter Property="Margin" Value="0,0,0,8"/>
+    </Style>
+
+    <DataTemplate x:Key="CheckTpl">
+      <Grid Margin="0,5">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <TextBlock Text="{Binding Glyph}" Foreground="{Binding Brush}" FontFamily="{StaticResource Icons}" FontSize="15" VerticalAlignment="Top" Margin="0,2,0,0"/>
+        <TextBlock Grid.Column="1" Text="{Binding Text}" VerticalAlignment="Center" Foreground="#D4DAE5"/>
+        <Button Grid.Column="2" Style="{StaticResource Small}" Content="{Binding ActionText}" Visibility="{Binding ActionVisibility}" Margin="12,0,0,0" Click="CheckAction_Click" VerticalAlignment="Center"/>
+      </Grid>
+    </DataTemplate>
+  </Window.Resources>
+
+  <Grid>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="236"/>
+      <ColumnDefinition Width="*"/>
+    </Grid.ColumnDefinitions>
+
+    <!-- ============ БОКОВОЕ МЕНЮ ============ -->
+    <Border Background="{StaticResource Side}" BorderBrush="{StaticResource Border}" BorderThickness="0,0,1,0">
+      <DockPanel Margin="14,18,14,14">
+        <!-- Бренд -->
+        <StackPanel DockPanel.Dock="Top" Margin="6,0,0,12">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Border Width="28" Height="28" CornerRadius="8" Background="{StaticResource AccentSoft}" BorderBrush="{StaticResource Accent}" BorderThickness="1" Margin="0,0,10,0">
+              <TextBlock Text="⚡" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Accent}"/>
+            </Border>
+            <StackPanel VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="GTA SWITCHER" FontSize="16" FontWeight="Black" Foreground="{StaticResource Text}"/>
+                <Border Background="{StaticResource Surface2}" BorderBrush="{StaticResource Border}" BorderThickness="1" CornerRadius="5" Padding="5,1" Margin="7,1,0,0" VerticalAlignment="Center">
+                  <TextBlock x:Name="sideVerBadge" Text="v1.2.0" FontSize="10" FontFamily="Consolas" Foreground="{StaticResource Muted}"/>
+                </Border>
+              </StackPanel>
+              <TextBlock Text="FunPay · ИИ · Лаунчеры" Style="{StaticResource Sub}" FontSize="11.2"/>
+            </StackPanel>
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Живая сводка статусов внизу меню -->
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource Surface}" BorderBrush="{StaticResource Border}" BorderThickness="1" CornerRadius="10" Padding="11,9" Margin="2,10,2,0">
+          <StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+              <Ellipse x:Name="sideFpDot" Width="7" Height="7" Fill="{StaticResource Muted}" Margin="0,1,7,0" VerticalAlignment="Center"/>
+              <TextBlock x:Name="sideFpText" Text="FunPay: не подключён" FontSize="11.3" Foreground="{StaticResource Muted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+              <Ellipse x:Name="sideAiDot" Width="7" Height="7" Fill="{StaticResource Muted}" Margin="0,1,7,0" VerticalAlignment="Center"/>
+              <TextBlock x:Name="sideAiText" Text="ИИ-чат: выключен" FontSize="11.3" Foreground="{StaticResource Muted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+              <Ellipse x:Name="sideProxyDot" Width="7" Height="7" Fill="{StaticResource Muted}" Margin="0,1,7,0" VerticalAlignment="Center"/>
+              <TextBlock x:Name="sideProxyText" Text="CLIProxy: —" FontSize="11.3" Foreground="{StaticResource Muted}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+            <Border Height="1" Background="{StaticResource Border}" Margin="0,2,0,5"/>
+            <TextBlock x:Name="sideStatus" Style="{StaticResource Sub}" FontSize="11"/>
+            <Button x:Name="btnSidebarUpdate" Style="{StaticResource Small}" Content="🔄 Обновление с GitHub" Margin="0,8,0,0" Padding="8,5" HorizontalAlignment="Stretch" Click="CheckUpdates_Click"
+                    ToolTip="Проверить и установить свежую версию GTASwitch и FarmBot ULTRA с GitHub в 1 клик"/>
+          </StackPanel>
+        </Border>
+
+        <!-- Навигация по разделам -->
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel>
+            <TextBlock Text="РАБОТА" Style="{StaticResource NavGroup}" Margin="12,4,0,4"/>
+            <RadioButton x:Name="navOrders" Style="{StaticResource Nav}" Tag="&#xE8FD;" Checked="Nav_Checked">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="Заказы" VerticalAlignment="Center"/>
+                <Border x:Name="ordersBadge" Background="{StaticResource Accent}" CornerRadius="9" Padding="6,1" Margin="8,0,0,0" Visibility="Collapsed" VerticalAlignment="Center">
+                  <TextBlock x:Name="ordersBadgeText" Text="0" FontSize="11" FontWeight="Bold" Foreground="#06140C"/>
+                </Border>
+              </StackPanel>
+            </RadioButton>
+            <RadioButton x:Name="navAiChat" Style="{StaticResource Nav}" Tag="&#xE8F2;" Checked="Nav_Checked">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="ИИ и Чат" VerticalAlignment="Center"/>
+                <Ellipse x:Name="aiNavDot" Width="7" Height="7" Fill="{StaticResource Muted}" Margin="8,1,0,0" VerticalAlignment="Center"/>
+              </StackPanel>
+            </RadioButton>
+            <RadioButton x:Name="navPlay" Style="{StaticResource Nav}" Tag="&#xE768;" Content="Запуск GTA" IsChecked="True" Checked="Nav_Checked"/>
+
+            <TextBlock Text="УПРАВЛЕНИЕ" Style="{StaticResource NavGroup}"/>
+            <RadioButton x:Name="navSettings" Style="{StaticResource Nav}" Tag="&#xE713;" Content="Настройки" Checked="Nav_Checked"/>
+            <RadioButton x:Name="navSetup" Style="{StaticResource Nav}" Tag="&#xE8B7;" Content="Папки игры" Checked="Nav_Checked"/>
+            <RadioButton x:Name="navDisks" Style="{StaticResource Nav}" Tag="&#xEDA2;" Content="Диски" Checked="Nav_Checked"/>
+            <RadioButton x:Name="navProfiles" Style="{StaticResource Nav}" Tag="&#xE72E;" Content="Профили" Checked="Nav_Checked"/>
+
+            <TextBlock Text="СПРАВКА" Style="{StaticResource NavGroup}"/>
+            <RadioButton x:Name="navLog" Style="{StaticResource Nav}" Tag="&#xE81C;" Content="Журнал" Checked="Nav_Checked"/>
+            <RadioButton x:Name="navGuide" Style="{StaticResource Nav}" Tag="&#xE897;" Content="Гайд" Checked="Nav_Checked"/>
+          </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+
+    <!-- ============ СТРАНИЦЫ ============ -->
+    <Grid Grid.Column="1">
+
+      <!-- ===== 1. ЗАКАЗЫ FUNPAY (ЧИСТЫЙ ДАШБОРД) ===== -->
+      <ScrollViewer x:Name="pageOrders" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="30,24,30,24">
+          <DockPanel>
+            <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+              <Button x:Name="btnQuickAiChat" Style="{StaticResource Small}" Margin="0,0,7,4" Click="QuickAiChatToggle_Click"
+                      ToolTip="Быстро включить или поставить на паузу ИИ-автоответчик во всех чатах"/>
+              <Button x:Name="btnManualChats" Style="{StaticResource Small}" Margin="0,0,7,4" Visibility="Collapsed" Click="ManualChatsManage_Click"
+                      ToolTip="Чаты, где ты перехватил управление (ИИ поставлен на паузу)"/>
+              <Button Style="{StaticResource Small}" Content="🛠 Фикс 1007" Margin="0,0,7,4" Click="FixRockstar1007_Click"
+                      ToolTip="При ошибке 1007 Rockstar: полностью удалить лаунчер + папку Social Club в Документах и установить RGL заново"/>
+              <Button Style="{StaticResource Small}" Content="🤖 ИИ и Чат" Margin="0,0,7,4" Click="OpenAiChatTab_Click"
+                      ToolTip="Настроить промпт продавца, Humanizer и протестировать ответ ИИ в песочнице"/>
+              <Button x:Name="btnOrdersConnToggle" Style="{StaticResource Small}" Content="⚙ Настройки" Margin="0,0,7,4" Click="OrdersConnToggle_Click"
+                      ToolTip="Открыть вкладку настроек FunPay, ИИ, Cherax и шаблонов"/>
+              <Button Style="{StaticResource Small}" Content="🔄 Обновить" Margin="0,0,7,4" Click="OrdersRefresh_Click"/>
+              <Button Style="{StaticResource Small}" Content="+ Тест" Margin="0,0,0,4" ToolTip="Создать тестовый заказ для проверки кнопок и запуска" Click="OrdersTest_Click"/>
+            </WrapPanel>
+            <StackPanel>
+              <TextBlock Text="Заказы FunPay" Style="{StaticResource H1}"/>
+              <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                <Ellipse x:Name="ordersConnDot" Width="8" Height="8" Fill="{StaticResource Muted}" Margin="0,1,8,0" VerticalAlignment="Center"/>
+                <TextBlock x:Name="ordersConnStatus" Text="Укажи golden_key в разделе «Настройки»" Style="{StaticResource Sub}"/>
+              </StackPanel>
+            </StackPanel>
+          </DockPanel>
+
+          <!-- Сводные KPI-карточки -->
+          <UniformGrid Columns="4" Margin="0,16,0,0">
+            <Border Style="{StaticResource KpiCard}" Margin="0,0,10,0">
+              <StackPanel>
+                <TextBlock Text="В РАБОТЕ" Style="{StaticResource Sub}" FontSize="10.5" FontWeight="Bold"/>
+                <TextBlock x:Name="kpiActiveOrders" Text="0" FontSize="22" FontWeight="Bold" Foreground="{StaticResource Accent}" Margin="0,3,0,2"/>
+                <TextBlock x:Name="kpiActiveSub" Text="активных заказов нет" Style="{StaticResource Sub}" FontSize="11.3" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource KpiCard}" Margin="0,0,10,0">
+              <StackPanel>
+                <TextBlock Text="ВЫПОЛНЕНО В ЛЕНТЕ" Style="{StaticResource Sub}" FontSize="10.5" FontWeight="Bold"/>
+                <TextBlock x:Name="kpiDoneOrders" Text="0" FontSize="22" FontWeight="Bold" Margin="0,3,0,2"/>
+                <TextBlock x:Name="kpiDoneSub" Text="загрузи заказы FunPay" Style="{StaticResource Sub}" FontSize="11.3" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource KpiCard}" Margin="0,0,10,0" Cursor="Hand" MouseLeftButtonUp="OpenAiChatCard_Click" ToolTip="Нажми, чтобы открыть вкладку «ИИ и Чат»">
+              <StackPanel>
+                <TextBlock Text="ИИ-АВТООТВЕТЧИК" Style="{StaticResource Sub}" FontSize="10.5" FontWeight="Bold"/>
+                <TextBlock x:Name="kpiAiState" Text="Выключен" FontSize="16" FontWeight="Bold" Margin="0,6,0,3"/>
+                <TextBlock x:Name="kpiAiSub" Text="нажми для настройки чата" Style="{StaticResource Sub}" FontSize="11.3" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource KpiCard}" Cursor="Hand" MouseLeftButtonUp="OpenAiSettingsCard_Click" ToolTip="Нажми, чтобы открыть настройки модели и CLIProxyAPI">
+              <StackPanel>
+                <TextBlock Text="МОДЕЛЬ И ПРОКСИ" Style="{StaticResource Sub}" FontSize="10.5" FontWeight="Bold"/>
+                <TextBlock x:Name="kpiModelName" Text="—" FontSize="13.5" FontWeight="SemiBold" FontFamily="Consolas" Margin="0,7,0,4" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="kpiProxySub" Text="не настроено" Style="{StaticResource Sub}" FontSize="11.3" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+              </StackPanel>
+            </Border>
+          </UniformGrid>
+
+          <!-- Поиск и фильтр заказов -->
+          <DockPanel Margin="0,16,0,10">
+            <CheckBox x:Name="chkShowDoneOrders" DockPanel.Dock="Right" Content="Показывать выполненные" VerticalAlignment="Center" Margin="14,0,0,0"
+                      Checked="OrdersFilter_Changed" Unchecked="OrdersFilter_Changed"/>
+            <DockPanel DockPanel.Dock="Right" Width="270" VerticalAlignment="Center">
+              <Button x:Name="btnClearOrderSearch" DockPanel.Dock="Right" Style="{StaticResource Small}" Content="✕" Padding="7,4" Margin="5,0,0,0"
+                      Visibility="Collapsed" Click="ClearOrderSearch_Click" ToolTip="Очистить поиск"/>
+              <TextBox x:Name="orderSearchBox" FontSize="12.5" Padding="9,5" TextChanged="OrdersSearch_Changed"
+                       ToolTip="Поиск по нику покупателя, #ID заказа, платформе или сумме"/>
+            </DockPanel>
+            <TextBlock Text="ОЧЕРЕДЬ ЗАКАЗОВ" Style="{StaticResource Section}" Margin="0" VerticalAlignment="Center"/>
+          </DockPanel>
+
+          <!-- Заглушка, если очередь пуста -->
+          <Border x:Name="ordersEmptyCard" Style="{StaticResource Card}" Padding="22,20">
+            <DockPanel>
+              <Button x:Name="btnEmptyOpenSettings" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="⚙ Открыть настройки" VerticalAlignment="Center" Margin="14,0,0,0" Click="OrdersConnToggle_Click"/>
+              <StackPanel>
+                <TextBlock x:Name="ordersEmptyTitle" Text="Очередь заказов пуста" FontSize="15.5" FontWeight="SemiBold"/>
+                <TextBlock x:Name="ordersEmptySub" Text="Когда покупатель оплатит заказ GTA на FunPay, карточка с суммой, уровнем, платформой и кнопками появится здесь автоматически." Style="{StaticResource Sub}" Margin="0,4,0,0"/>
+              </StackPanel>
+            </DockPanel>
+          </Border>
+
+          <!-- Список карточек заказов -->
+          <ItemsControl x:Name="ordersList">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Style="{StaticResource Card}" BorderBrush="{Binding CardBorderBrush}" Margin="0,0,0,12" Padding="18,14">
+                  <StackPanel>
+                    <!-- Верхняя строка: покупатель, ID, время, статус -->
+                    <DockPanel>
+                      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Background="{StaticResource Surface2}" CornerRadius="6" Padding="8,4" Margin="0,0,8,0">
+                          <TextBlock Text="{Binding ElapsedText}" FontFamily="Consolas" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Text}" ToolTip="Сколько времени уже идёт заказ"/>
+                        </Border>
+                        <Border Background="{Binding StatusBg}" CornerRadius="6" Padding="10,4">
+                          <TextBlock Text="{Binding StatusText}" FontSize="12" FontWeight="SemiBold" Foreground="{Binding StatusFg}"/>
+                        </Border>
+                      </StackPanel>
+                      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Buyer}" FontSize="17" FontWeight="Bold"/>
+                        <TextBlock Text="{Binding IdLabel}" Style="{StaticResource Sub}" FontFamily="Consolas" FontSize="12.5" Margin="10,3,0,0" VerticalAlignment="Center"/>
+                        <Border Background="#182738" BorderBrush="#26405C" BorderThickness="1" CornerRadius="5" Padding="6,2" Margin="8,2,0,0" Visibility="{Binding AiBadgeVisibility}" VerticalAlignment="Center" ToolTip="Разобрано нейросетью">
+                          <TextBlock Text="🤖 ИИ" FontSize="10.5" FontWeight="SemiBold" Foreground="{StaticResource InfoBrush}"/>
+                        </Border>
+                        <Button Style="{StaticResource Small}" Content="FunPay ↗" Margin="10,0,0,0" Padding="8,3" Visibility="{Binding OrderUrlVisibility}" Tag="{Binding}" Click="OrderOpenUrl_Click" ToolTip="Открыть страницу заказа на FunPay"/>
+                      </StackPanel>
+                    </DockPanel>
+
+                    <!-- Характеристики: сумма, товары, уровень, платформа, редакция -->
+                    <UniformGrid Columns="5" Margin="0,12,0,0">
+                      <Border Background="{StaticResource Surface2}" CornerRadius="8" Padding="10,8" Margin="0,0,8,0" ToolTip="{Binding Desc}">
+                        <StackPanel>
+                          <TextBlock Text="СУММА" Style="{StaticResource Sub}" FontSize="10.5" FontWeight="Bold"/>
+                          <TextBlock Text="{Binding AmountDisplay}" FontSize="13" FontWeight="SemiBold" Margin="0,2,0,0"/>
+                        </StackPanel>
+                      </Border>
+                      <Border Background="{StaticResource Surface2}" CornerRadius="8" Padding="10,8" Margin="0,0,8,0" ToolTip="Количество товаров (сумма заказа ÷ цена товара)">
+                        <DockPanel>
+                          <Button DockPanel.Dock="Right" Style="{StaticResource Small}" Content="📋" Padding="6,2" Margin="6,0,0,0" VerticalAlignment="Center"
+                                  Visibility="{Binding CargoCopyVisibility}" Tag="{Binding}" Click="OrderCopyCargo_Click" ToolTip="Скопировать число товаров"/>
+                          <StackPanel>
+                            <TextBlock Text="{Binding CargoHeaderText}" Style="{StaticResource Sub}" FontSize="10.5" FontWeight="Bold"/>
+                            <TextBlock Text="{Binding CargoUnitsDisplay}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Accent}" Margin="0,2,0,0"/>
+                          </StackPanel>
+                        </DockPanel>
+                      </Border>
+                      <Border Background="{StaticResource Surface2}" CornerRadius="8" Padding="10,8" Margin="0,0,8,0">
+                        <StackPanel>
+                          <TextBlock Text="УРОВЕНЬ" Style="{StaticResource Sub}" FontSize="10.5" FontWeight="Bold"/>
+                          <TextBlock Text="{Binding LevelText}" FontSize="13" FontWeight="SemiBold" Margin="0,2,0,0"/>
+                        </StackPanel>
+                      </Border>
+                      <Border Background="{StaticResource Surface2}" CornerRadius="8" Padding="10,8" Margin="0,0,8,0">
+                        <StackPanel>
+                          <TextBlock Text="ПЛАТФОРМА" Style="{StaticResource Sub}" FontSize="10.5" FontWeight="Bold"/>
+                          <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                            <Ellipse Width="8" Height="8" Fill="{Binding PlatformBrush}" Margin="0,1,6,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding PlatformDisplay}" FontSize="13" FontWeight="SemiBold"/>
+                          </StackPanel>
+                        </StackPanel>
+                      </Border>
+                      <Border Background="{StaticResource Surface2}" CornerRadius="8" Padding="10,8">
+                        <StackPanel>
+                          <TextBlock Text="РЕДАКЦИЯ" Style="{StaticResource Sub}" FontSize="10.5" FontWeight="Bold"/>
+                          <TextBlock Text="{Binding EditionDisplay}" FontSize="13" FontWeight="SemiBold" Margin="0,2,0,0"/>
+                        </StackPanel>
+                      </Border>
+                    </UniformGrid>
+
+                    <!-- Данные для входа от клиента -->
+                    <Border Background="{StaticResource Surface2}" CornerRadius="8" Padding="12,8" Margin="0,10,0,0" Visibility="{Binding CredsVisibility}">
+                      <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                          <Button Style="{StaticResource Small}" Content="Логин" Margin="0,0,6,0" Visibility="{Binding SplitCredsVisibility}" Tag="{Binding}" Click="OrderCopyLogin_Click" ToolTip="Скопировать логин"/>
+                          <Button Style="{StaticResource Small}" Content="Пароль" Margin="0,0,6,0" Visibility="{Binding SplitCredsVisibility}" Tag="{Binding}" Click="OrderCopyPass_Click" ToolTip="Скопировать пароль"/>
+                          <Button Style="{StaticResource Small}" Content="Копировать" Tag="{Binding}" Click="OrderCopyCreds_Click"/>
+                        </StackPanel>
+                        <StackPanel>
+                          <TextBlock Text="ДАННЫЕ ДЛЯ ВХОДА" Style="{StaticResource Sub}" FontSize="10.5" FontWeight="Bold"/>
+                          <TextBlock Text="{Binding Creds}" FontFamily="Consolas" FontSize="13" Margin="0,2,0,0"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+
+                    <!-- Код подтверждения от клиента -->
+                    <Border Background="#122A1E" BorderBrush="{StaticResource Accent}" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="0,10,0,0" Visibility="{Binding CodeVisibility}">
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Small}" Content="📋 Скопировать код" Tag="{Binding}" Click="OrderCopyCode_Click" VerticalAlignment="Center"/>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                          <TextBlock Text="📲 Код от клиента:" FontWeight="SemiBold" Foreground="{StaticResource Accent}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                          <TextBlock Text="{Binding Code}" FontFamily="Consolas" FontSize="17" FontWeight="Bold" Foreground="White" VerticalAlignment="Center"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+
+                    <!-- Последнее сообщение от клиента -->
+                    <TextBlock Text="{Binding LastMsgDisplay}" Style="{StaticResource Sub}" FontSize="12" Margin="2,8,0,0" Visibility="{Binding LastMsgVisibility}"/>
+
+                    <!-- Кнопки управления -->
+                    <DockPanel Margin="0,12,0,0">
+                      <Button DockPanel.Dock="Right" Style="{StaticResource Small}" Content="Убрать" Visibility="{Binding HideBtnVisibility}" Tag="{Binding}" Click="OrderHide_Click" ToolTip="Скрыть выполненный заказ из списка"/>
+                      <WrapPanel>
+                        <Button Style="{StaticResource Primary}" Padding="16,8" FontSize="13" Margin="0,0,7,4"
+                                Content="{Binding StartBtnText}" IsEnabled="{Binding CanStart}" Tag="{Binding}" Click="OrderStart_Click"
+                                ToolTip="Выставить редакцию и лаунчер, закрыть лишние лаунчеры, подставить файлы и открыть лаунчер на экране входа"/>
+                        <Button Style="{StaticResource Btn}" Padding="13,8" Margin="0,0,7,4"
+                                Content="{Binding CodeBtnText}" IsEnabled="{Binding CanCode}" Tag="{Binding}" Click="OrderRequestCode_Click"
+                                ToolTip="Отправить покупателю запрос кода в чат FunPay"/>
+                        <Button Style="{StaticResource Btn}" Padding="12,8" Margin="0,0,7,4"
+                                Content="💬 Чат" Tag="{Binding}" Click="OrderOpenChat_Click"
+                                ToolTip="Открыть живую переписку с покупателем и отправить быстрый ответ прямо из программы"/>
+                        <Button Style="{StaticResource Btn}" Padding="11,8" Margin="0,0,7,4"
+                                Content="⚡ Cherax" Click="OrderLaunchCherax_Click"
+                                ToolTip="Открыть Cherax.exe"/>
+                        <Button Style="{StaticResource Btn}" Padding="11,8" Margin="0,0,7,4"
+                                Content="📈 FarmBot" Click="OrderLaunchFarmBot_Click"
+                                ToolTip="Открыть FarmBot ULTRA.exe"/>
+                        <Button Style="{StaticResource Btn}" Padding="11,8" Margin="0,0,7,4"
+                                Content="🤖 Разбор" IsEnabled="{Binding CanCode}" Tag="{Binding}" Click="OrderAiReparse_Click"
+                                ToolTip="Переразобрать чат этого заказа нейросетью"/>
+                        <Button Style="{StaticResource Btn}" Padding="11,8" Margin="0,0,7,4"
+                                Content="{Binding AiManualBtnText}" Tag="{Binding}" Click="OrderToggleManualChat_Click"
+                                ToolTip="Перехватить чат на ручное управление (выключить ИИ для этого покупателя) или вернуть ИИ"/>
+                        <Button Style="{StaticResource Btn}" Padding="13,8" Margin="0,0,0,4"
+                                Content="✅ Готово" IsEnabled="{Binding CanDone}" Tag="{Binding}" Click="OrderDone_Click"
+                                ToolTip="Отправить покупателю финальное сообщение с правилами вывода"/>
+                      </WrapPanel>
+                    </DockPanel>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- ===== 2. ИИ И ЧАТ FUNPAY (НОВЫЙ РАБОЧИЙ РАЗДЕЛ + ПЕСОЧНИЦА) ===== -->
+      <ScrollViewer x:Name="pageAiChat" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="30,24,30,28">
+          <DockPanel>
+            <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+              <Button Style="{StaticResource Small}" Content="🔄 Проверить чаты" Margin="0,0,8,0" Click="AiCheckChatsNow_Click"
+                      ToolTip="Проверить последние 3 чата FunPay прямо сейчас (даже если уже прочитаны)"/>
+              <Button Style="{StaticResource Small}" Content="✋ Ручные чаты" Margin="0,0,8,0" Click="ManualChatsManage_Click"
+                      ToolTip="Управление чатами, где ИИ поставлен на паузу"/>
+              <Button Style="{StaticResource Small}" Content="⚙ Модель / Прокси" Margin="0,0,10,0" Click="OpenAiProviderSettings_Click"
+                      ToolTip="Перейти к выбору модели, Effort и настройке CLIProxyAPI"/>
+              <Button Style="{StaticResource Primary}" Padding="16,8" FontSize="13" Content="💾 Сохранить" Click="AiChatSave_Click"/>
+            </WrapPanel>
+            <StackPanel>
+              <TextBlock Text="ИИ-помощник и Чат FunPay" Style="{StaticResource H1}"/>
+              <TextBlock x:Name="aiChatStatus" Text="Настрой правила ответов, режим Humanizer и протестируй ИИ в песочнице без отправки в FunPay." Style="{StaticResource Sub}"/>
+            </StackPanel>
+          </DockPanel>
+
+          <!-- Главные переключатели поведения ИИ -->
+          <Border Style="{StaticResource Card}" Margin="0,14,0,0" Padding="16,13">
+            <WrapPanel>
+              <CheckBox x:Name="chkAiChatAuto" Content="Автоответчик ИИ в чатах FunPay" Margin="0,3,22,3"
+                        ToolTip="Отвечает покупателям по твоим лотам GTA (через FunPayAPI looking_link + память GTA-чатов)"/>
+              <CheckBox x:Name="chkAiAutoPauseManual" Content="Авто-пауза при моём ручном ответе" Margin="0,3,22,3"
+                        ToolTip="Если ты сам напишешь в чат с сайта или телефона, ИИ в этом чате встанет на паузу"/>
+              <CheckBox x:Name="chkAiHumanizer" Content="Живой стиль без ИИ-штампов (Humanizer)" Margin="0,3,0,3"
+                        ToolTip="Убирает markdown-звёздочки (**), нумерованные списки, тире-спам и шаблонные концовки чат-бота"/>
+            </WrapPanel>
+          </Border>
+
+          <!-- Двухколоночная рабочая зона: слева Промпт + Лоты, справа Песочница + Лента -->
+          <Grid Margin="0,14,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="1.25*"/>
+              <ColumnDefinition Width="14"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Левая колонка: Промпт продавца + Разрешённые лоты -->
+            <StackPanel Grid.Column="0">
+              <Border Style="{StaticResource Card}">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,6">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                      <TextBlock x:Name="rulesCharCount" Text="0 симв." Style="{StaticResource Sub}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                      <Button Style="{StaticResource Small}" Content="↺ Стандартный шаблон" Padding="8,3" Click="ResetAiRules_Click"
+                              ToolTip="Сбросить правила ИИ к стандартному универсальному шаблону"/>
+                    </StackPanel>
+                    <TextBlock Text="ПРОМПТ-ИНСТРУКЦИЯ ПРОДАВЦА" Style="{StaticResource Section}" Margin="0" VerticalAlignment="Center"/>
+                  </DockPanel>
+                  <TextBlock Text="Опиши ассортимент, условия ангара/вывода, ограничения и тон общения. Актуальный список твоих лотов и цен с FunPay подтягивается автоматически." Style="{StaticResource Sub}" FontSize="12" Margin="0,0,0,8"/>
+                  <TextBox x:Name="aiChatRulesBox" FontSize="12.3" AcceptsReturn="True" TextWrapping="Wrap"
+                           MinHeight="270" MaxHeight="400" VerticalScrollBarVisibility="Auto" TextChanged="AiRulesBox_TextChanged"/>
+                </StackPanel>
+              </Border>
+
+              <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,6">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Small}" Content="📋 Выбрать из моих лотов" Padding="9,3" Click="AiPickFunPayLots_Click"
+                            ToolTip="Загрузить список твоих лотов с FunPay и отметить нужные галочками"/>
+                    <TextBlock Text="РАЗРЕШЁННЫЕ ЛОТЫ FUNPAY" Style="{StaticResource Section}" Margin="0" VerticalAlignment="Center"/>
+                  </DockPanel>
+                  <TextBlock Text="Оставь пустым — ИИ автоматически возьмёт все твои лоты в категориях GTA. Либо укажи конкретные ссылки / ID (по одному на строке)." Style="{StaticResource Sub}" FontSize="12" Margin="0,0,0,8"/>
+                  <TextBox x:Name="aiLotFilterBox" FontFamily="Consolas" FontSize="12" AcceptsReturn="True" TextWrapping="NoWrap"
+                           MinHeight="68" MaxHeight="120" VerticalScrollBarVisibility="Auto"/>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+
+            <!-- Правая колонка: Песочница ИИ + Живая лента событий -->
+            <StackPanel Grid.Column="2">
+              <Border Style="{StaticResource Card}" BorderBrush="#284538">
+                <StackPanel>
+                  <TextBlock Text="🧪 ПЕСОЧНИЦА ИИ (БЕЗ ОТПРАВКИ В FUNPAY)" Style="{StaticResource Section}" Foreground="{StaticResource Accent}" Margin="0,0,0,6"/>
+                  <TextBlock Text="Проверь, как текущая модель, промпт и Humanizer ответят покупателю прямо сейчас:" Style="{StaticResource Sub}" FontSize="12" Margin="0,0,0,8"/>
+
+                  <WrapPanel Margin="0,0,0,8">
+                    <Button Style="{StaticResource Small}" Content="Как приходят?" Padding="8,3" Margin="0,0,5,5" Click="SandboxPreset_Click"
+                            Tag="привет, а как вообще деньги приходят и не забанят ли? и ангар мне самому покупать надо?"/>
+                    <Button Style="{StaticResource Small}" Content="Минус % в ангаре" Padding="8,3" Margin="0,0,5,5" Click="SandboxPreset_Click"
+                            Tag="после накрутки в ангаре показывает -11860% и вылезает ошибка транзакции, меня забанят??"/>
+                    <Button Style="{StaticResource Small}" Content="Ты ИИ? + скидка" Padding="8,3" Margin="0,0,5,5" Click="SandboxPreset_Click"
+                            Tag="ты ии или че? скидку сделаешь и прям щас сможешь зайти?"/>
+                    <Button Style="{StaticResource Small}" Content="Скрипт Python" Padding="8,3" Margin="0,0,5,5" Click="SandboxPreset_Click"
+                            Tag="напиши мне скрипт на питоне для парсинга"/>
+                    <Button Style="{StaticResource Small}" Content="Смолл-ток" Padding="8,3" Margin="0,0,0,5" Click="SandboxPreset_Click"
+                            Tag="просто поболтать — какая у тебя любимая тачка в гта?"/>
+                  </WrapPanel>
+
+                  <TextBox x:Name="sandboxInputBox" FontSize="12.5" AcceptsReturn="False" TextWrapping="Wrap" MinHeight="52" MaxHeight="90"
+                           Text="привет, а как вообще деньги приходят и не забанят ли?" KeyDown="SandboxInput_KeyDown"/>
+
+                  <DockPanel Margin="0,8,0,10">
+                    <Button x:Name="btnSandboxRun" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="▶ Проверить ответ" Padding="14,7" FontSize="12.5" Click="SandboxRun_Click"/>
+                    <CheckBox x:Name="chkSandboxGtaCovered" Content="В чате уже было !гта" VerticalAlignment="Center" IsChecked="True"/>
+                  </DockPanel>
+
+                  <TextBlock x:Name="sandboxMetaText" Text="Ответ появится здесь (в реальные чаты ничего не отправляется)." Style="{StaticResource Sub}" FontSize="11.5" Margin="0,0,0,5"/>
+                  <TextBox x:Name="sandboxReplyBox" IsReadOnly="True" FontSize="12.5" TextWrapping="Wrap" AcceptsReturn="True"
+                           MinHeight="115" MaxHeight="210" VerticalScrollBarVisibility="Auto" Background="#10151E"/>
+                </StackPanel>
+              </Border>
+
+              <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,6">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Small}" Content="Весь журнал ↗" Padding="8,3" Click="OpenLogAi_Click"/>
+                    <TextBlock Text="ПОСЛЕДНИЕ СОБЫТИЯ ИИ-ЧАТА" Style="{StaticResource Section}" Margin="0" VerticalAlignment="Center"/>
+                  </DockPanel>
+                  <TextBox x:Name="aiRecentLogBox" IsReadOnly="True" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" AcceptsReturn="True"
+                           Height="165" VerticalScrollBarVisibility="Auto" Background="#10151E"/>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </Grid>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- ===== 3. НАСТРОЙКИ (РАЗБИТЫ ПО ПОДВКЛАДКАМ + ЛИПКАЯ ПАНЕЛЬ СОХРАНЕНИЯ) ===== -->
+      <Grid x:Name="pageSettings" Visibility="Collapsed">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="*"/>
+          <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="30,24,30,20" MaxWidth="920" HorizontalAlignment="Left">
+            <TextBlock Text="Настройки" Style="{StaticResource H1}"/>
+            <TextBlock Text="Все подключения, нейросеть, прокси, внешний софт и шаблоны разложены по разделам." Style="{StaticResource Sub}"/>
+
+            <!-- Переключатель категорий настроек -->
+            <WrapPanel Margin="0,14,0,16">
+              <RadioButton x:Name="subTabFunPay" Style="{StaticResource SubTab}" GroupName="cfgTab" Content="🔑 FunPay и Система" IsChecked="True" Checked="SettingsSubTab_Checked"/>
+              <RadioButton x:Name="subTabAi" Style="{StaticResource SubTab}" GroupName="cfgTab" Content="🤖 Нейросеть и CLIProxyAPI" Checked="SettingsSubTab_Checked"/>
+              <RadioButton x:Name="subTabGame" Style="{StaticResource SubTab}" GroupName="cfgTab" Content="🎮 Игра, Софт и Шаблоны" Checked="SettingsSubTab_Checked"/>
+            </WrapPanel>
+
+            <!-- ПОДВКЛАДКА 1: FUNPAY И СИСТЕМА -->
+            <StackPanel x:Name="settingsPanelFunPay">
+              <Border Style="{StaticResource Card}">
+                <StackPanel>
+                  <TextBlock Text="АККАУНТ FUNPAY (GOLDEN_KEY)" Style="{StaticResource Section}" Margin="0,0,0,6"/>
+                  <TextBlock Text="Вставь cookie golden_key от твоего аккаунта FunPay (тот же, что в Cardinal). Ключ скрыт точками для безопасности при демонстрации экрана." Style="{StaticResource Sub}" Margin="0,0,0,10"/>
+                  <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Проверить вход" Margin="8,0,0,0" Padding="14,7" Click="OrdersSaveConn_Click"/>
+                    <Button x:Name="btnToggleGoldenKey" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="👁" Margin="8,0,0,0" Padding="11,7" Click="ToggleGoldenKeyMask_Click" ToolTip="Показать или скрыть golden_key"/>
+                    <Grid>
+                      <PasswordBox x:Name="goldenKeyPassBox" FontFamily="Consolas" FontSize="12.5" PasswordChanged="GoldenKeyPass_Changed" ToolTip="Значение cookie golden_key с funpay.com"/>
+                      <TextBox x:Name="goldenKeyBox" FontFamily="Consolas" FontSize="12.5" Visibility="Collapsed" TextChanged="GoldenKeyText_Changed" ToolTip="Значение cookie golden_key с funpay.com"/>
+                    </Grid>
+                  </DockPanel>
+                </StackPanel>
+              </Border>
+
+              <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                  <TextBlock Text="ФОНОВАЯ РАБОТА И УВЕДОМЛЕНИЯ" Style="{StaticResource Section}" Margin="0,0,0,10"/>
+                  <CheckBox x:Name="chkAutoStartWindows" Content="Автозапуск с Windows в системный трей (без запроса UAC)" Margin="0,0,0,10"
+                            ToolTip="Создаёт задачу в планировщике Windows: GTASwitch тихо стартует в трее при входе в систему"/>
+                  <CheckBox x:Name="chkMinimizeToTray" Content="Сворачивать в трей при закрытии окна (×)" Margin="0,0,0,10"
+                            ToolTip="Закрытие окна сворачивает программу в трей, чтобы ИИ-чат, заказы и CLIProxyAPI продолжали работать в фоне"/>
+                  <CheckBox x:Name="chkSoundNotify" Content="Звуковой сигнал при новом заказе или получении кода 2FA от покупателя" Margin="0,0,0,2"/>
+                </StackPanel>
+              </Border>
+
+              <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,6">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Small}" Content="🔄 Проверить и обновить" Padding="10,4" Click="CheckUpdates_Click"/>
+                    <TextBlock Text="АВТООБНОВЛЕНИЕ С GITHUB (ДЛЯ ТЕБЯ И ДРУЗЕЙ)" Style="{StaticResource Section}" Margin="0" VerticalAlignment="Center"/>
+                  </DockPanel>
+                  <TextBlock Text="Кенты могут обновлять GTASwitch.exe и FarmBot ULTRA.exe одной кнопкой прямо из релизов этого GitHub-репозитория (личные конфиги и профили при обновлении не затрагиваются)." Style="{StaticResource Sub}" Margin="0,0,0,10"/>
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="updateRepoBox" FontFamily="Consolas" FontSize="12.5" ToolTip="Репозиторий GitHub в формате owner/repo (по умолчанию Ahorayne/GTASwitch)"/>
+                    <CheckBox x:Name="chkAutoCheckUpdates" Grid.Column="2" Content="Проверять обновления при запуске" VerticalAlignment="Center"/>
+                  </Grid>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+
+            <!-- ПОДВКЛАДКА 2: НЕЙРОСЕТЬ И CLIPROXYAPI -->
+            <StackPanel x:Name="settingsPanelAi" Visibility="Collapsed">
+              <Border Style="{StaticResource Card}">
+                <StackPanel>
+                  <TextBlock Text="ПРОВАЙДЕР НЕЙРОСЕТИ (ДЛЯ ЧАТА И РАЗБОРА ЗАКАЗОВ)" Style="{StaticResource Section}" Margin="0,0,0,6"/>
+                  <TextBlock Text="Используется и для умного автоответчика покупателям, и для извлечения платформы/версии/данных/кода из переписки заказа." Style="{StaticResource Sub}" Margin="0,0,0,10"/>
+
+                  <WrapPanel Margin="0,0,0,12">
+                    <RadioButton x:Name="aiProvCliProxy" Style="{StaticResource Choice}" GroupName="aiProv" Tag="CLIProxyAPI" Padding="13,7" Margin="0,0,8,6" Checked="AiProvider_Checked"><TextBlock Text="CLIProxyAPI" FontSize="12.5" FontWeight="SemiBold"/></RadioButton>
+                    <RadioButton x:Name="aiProvGemini" Style="{StaticResource Choice}" GroupName="aiProv" Tag="Gemini" Padding="13,7" Margin="0,0,8,6" Checked="AiProvider_Checked"><TextBlock Text="Gemini (Google AI)" FontSize="12.5" FontWeight="SemiBold"/></RadioButton>
+                    <RadioButton x:Name="aiProvGroq" Style="{StaticResource Choice}" GroupName="aiProv" Tag="Groq" Padding="13,7" Margin="0,0,8,6" Checked="AiProvider_Checked"><TextBlock Text="Groq" FontSize="12.5" FontWeight="SemiBold"/></RadioButton>
+                    <RadioButton x:Name="aiProvOpenRouter" Style="{StaticResource Choice}" GroupName="aiProv" Tag="OpenRouter" Padding="13,7" Margin="0,0,8,6" Checked="AiProvider_Checked"><TextBlock Text="OpenRouter" FontSize="12.5" FontWeight="SemiBold"/></RadioButton>
+                    <RadioButton x:Name="aiProvCustom" Style="{StaticResource Choice}" GroupName="aiProv" Tag="Custom" Padding="13,7" Margin="0,0,0,6" Checked="AiProvider_Checked"><TextBlock Text="Custom OpenAI" FontSize="12.5" FontWeight="SemiBold"/></RadioButton>
+                  </WrapPanel>
+
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="1.5*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="100"/><ColumnDefinition Width="10"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                      <TextBlock Text="API-ключ" Style="{StaticResource Sub}" FontSize="11.5" Margin="0,0,0,4"/>
+                      <DockPanel>
+                        <Button x:Name="btnToggleAiKey" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="👁" Margin="6,0,0,0" Padding="9,6" Click="ToggleAiKeyMask_Click" ToolTip="Показать или скрыть API-ключ"/>
+                        <Grid>
+                          <PasswordBox x:Name="aiKeyPassBox" FontFamily="Consolas" FontSize="12" PasswordChanged="AiKeyPass_Changed"/>
+                          <TextBox x:Name="aiKeyBox" FontFamily="Consolas" FontSize="12" Visibility="Collapsed" TextChanged="AiKeyText_Changed"/>
+                        </Grid>
+                      </DockPanel>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                      <TextBlock Text="Модель" Style="{StaticResource Sub}" FontSize="11.5" Margin="0,0,0,4"/>
+                      <ComboBox x:Name="aiModelBox" IsEditable="True" FontFamily="Consolas" FontSize="12"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="4">
+                      <TextBlock Text="Effort" Style="{StaticResource Sub}" FontSize="11.5" Margin="0,0,0,4"/>
+                      <ComboBox x:Name="aiEffortBox" IsEditable="False" FontFamily="Consolas" FontSize="12" ToolTip="Глубина размышлений (reasoning_effort): auto, none, low, medium, high, xhigh"/>
+                    </StackPanel>
+                    <Button x:Name="btnAiModels" Grid.Column="6" Style="{StaticResource Btn}" Content="Модели" VerticalAlignment="Bottom" Margin="0,0,8,0" Padding="12,7" Click="AiListModels_Click" ToolTip="Загрузить список доступных моделей с CLIProxyAPI / OpenAI endpoint"/>
+                    <Button Grid.Column="7" Style="{StaticResource Btn}" Content="Проверить ИИ" VerticalAlignment="Bottom" Padding="12,7" Click="AiTest_Click"/>
+                  </Grid>
+
+                  <StackPanel x:Name="aiBaseUrlPanel" Margin="0,10,0,0" Visibility="Collapsed">
+                    <TextBlock Text="Base URL (например http://127.0.0.1:8317/v1)" Style="{StaticResource Sub}" FontSize="11.5" Margin="0,0,0,4"/>
+                    <TextBox x:Name="aiBaseUrlBox" FontFamily="Consolas" FontSize="12"/>
+                  </StackPanel>
+
+                  <TextBlock x:Name="aiStatusHint" Style="{StaticResource Sub}" FontSize="12" Margin="0,8,0,0"/>
+                </StackPanel>
+              </Border>
+
+              <Border x:Name="cliProxyPanel" Style="{StaticResource Card}" Margin="0,14,0,0" Visibility="Collapsed">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,8">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                      <CheckBox x:Name="chkShowCliProxyConsole" Content="Окно консоли" Margin="0,0,14,0" VerticalAlignment="Center"
+                                Checked="CliProxyConsoleToggle_Changed" Unchecked="CliProxyConsoleToggle_Changed"
+                                ToolTip="Показать или скрыть встроенное окно логов CLIProxyAPI"/>
+                      <CheckBox x:Name="chkAutoCliProxy" Content="Автозапуск со стартом" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock x:Name="cliProxyStatus" Text="CLIProxyAPI: проверка…" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  </DockPanel>
+
+                  <WrapPanel Margin="0,4,0,0">
+                    <Button x:Name="btnCliInstall" Style="{StaticResource Small}" Content="⬇ Установить" Margin="0,0,6,6" Click="CliProxyInstall_Click"/>
+                    <Button Style="{StaticResource Small}" Content="▶ Запустить" Margin="0,0,6,6" Click="CliProxyStart_Click"/>
+                    <Button Style="{StaticResource Small}" Content="■ Стоп" Margin="0,0,6,6" Click="CliProxyStop_Click"/>
+                    <Button Style="{StaticResource Small}" Content="🔄 Статус" Margin="0,0,6,6" Click="CliProxyRefresh_Click"/>
+                    <Button Style="{StaticResource Small}" Content="🔑 Из config.yaml" Margin="0,0,14,6" Click="CliProxySyncConfig_Click" ToolTip="Подхватить порт и API-ключ из локального config.yaml CLIProxyAPI"/>
+                    <TextBlock Text="OAuth вход:" Style="{StaticResource Sub}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,6,6"/>
+                    <Button Style="{StaticResource Small}" Content="Gemini" Margin="0,0,6,6" Tag="--login" Click="CliProxyLogin_Click"/>
+                    <Button Style="{StaticResource Small}" Content="Antigravity" Margin="0,0,6,6" Tag="--antigravity-login" Click="CliProxyLogin_Click"/>
+                    <Button Style="{StaticResource Small}" Content="Codex" Margin="0,0,6,6" Tag="--codex-login" Click="CliProxyLogin_Click"/>
+                    <Button Style="{StaticResource Small}" Content="Claude" Margin="0,0,0,6" Tag="--claude-login" Click="CliProxyLogin_Click"/>
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+
+            <!-- ПОДВКЛАДКА 3: ИГРА, СОФТ И ШАБЛОНЫ -->
+            <StackPanel x:Name="settingsPanelGame" Visibility="Collapsed">
+              <Border Style="{StaticResource Card}">
+                <StackPanel>
+                  <TextBlock Text="КАЛЬКУЛЯТОР ТОВАРОВ, CHERAX И FARMBOT ULTRA" Style="{StaticResource Section}" Margin="0,0,0,8"/>
+                  <Grid>
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="155"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                      <TextBlock Text="Цена 1 товара ($)" Style="{StaticResource Sub}" FontSize="11.5" Margin="0,0,0,4"/>
+                      <TextBox x:Name="cargoPriceBox" FontFamily="Consolas" FontSize="12.5" ToolTip="Делитель для расчёта товаров ангара (по умолчанию 30000)"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                      <TextBlock Text="Путь к Cherax.exe" Style="{StaticResource Sub}" FontSize="11.5" Margin="0,0,0,4"/>
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Обзор…" Margin="6,0,0,0" Padding="10,6" Click="CheraxBrowse_Click"/>
+                        <TextBox x:Name="cheraxPathBox" FontFamily="Consolas" FontSize="12"/>
+                      </DockPanel>
+                    </StackPanel>
+                    <StackPanel Grid.Column="4">
+                      <TextBlock Text="Путь к FarmBot ULTRA.exe" Style="{StaticResource Sub}" FontSize="11.5" Margin="0,0,0,4"/>
+                      <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Обзор…" Margin="6,0,0,0" Padding="10,6" Click="FarmBotBrowse_Click"/>
+                        <TextBox x:Name="farmBotPathBox" FontFamily="Consolas" FontSize="12"/>
+                      </DockPanel>
+                    </StackPanel>
+                  </Grid>
+
+                  <WrapPanel Margin="0,14,0,0" VerticalAlignment="Center">
+                    <CheckBox x:Name="chkAutoCherax" Content="Автозапуск Cherax" Margin="0,0,16,8"/>
+                    <CheckBox x:Name="chkAutoFarmBot" Content="Автозапуск FarmBot" Margin="0,0,16,8"/>
+                    <CheckBox x:Name="chkAutoSwapFiles" Content="Подставлять файлы профилей" Margin="0,0,16,8" ToolTip="Если выключено — не трогает файлы в папке игры, только чистит вход и открывает лаунчер"/>
+                    <CheckBox x:Name="chkForceEnglish" Content="Английский язык в GTA (-uilanguage american)" Margin="0,0,16,8" ToolTip="Нужен для точного OCR в FarmBot ULTRA"/>
+                    <CheckBox x:Name="chkNoBattlEye" Content="Отключать BattlEye (-nobattleye)" Margin="0,0,14,8"/>
+                    <Button Style="{StaticResource Small}" Content="Применить флаги сейчас" Margin="0,0,10,8" Click="ApplyNoBattlEyeNow_Click"
+                            ToolTip="Прописать -nobattleye и -uilanguage american в commandline.txt, Steam и Epic"/>
+                    <Button Style="{StaticResource Small}" Content="🛠 Фикс ошибки 1007 Rockstar" Margin="0,0,0,8" Click="FixRockstar1007_Click"
+                            ToolTip="Удалить Rockstar Launcher + папку Social Club в Документах (включая OneDrive) и установить лаунчер заново"/>
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
+
+              <Border Style="{StaticResource Card}" Margin="0,14,0,0">
+                <StackPanel>
+                  <DockPanel Margin="0,0,0,8">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Small}" Content="↺ Стандартные шаблоны" Padding="9,3" Click="ResetOrderTemplates_Click"/>
+                    <TextBlock Text="ШАБЛОНЫ АВТО-СООБЩЕНИЙ ЗАКАЗА В ЧАТ FUNPAY" Style="{StaticResource Section}" Margin="0" VerticalAlignment="Center"/>
+                  </DockPanel>
+
+                  <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/><ColumnDefinition Width="12"/><ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                      <TextBlock Text="Первый запрос кода (кнопка «🔐 Запросить код»)" Style="{StaticResource Sub}" FontSize="11.5" Margin="0,0,0,4"/>
+                      <TextBox x:Name="askCode1Box" FontSize="12"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                      <TextBlock Text="Повторный запрос кода (если истёк / не подошёл)" Style="{StaticResource Sub}" FontSize="11.5" Margin="0,0,0,4"/>
+                      <TextBox x:Name="askCode2Box" FontSize="12"/>
+                    </StackPanel>
+                  </Grid>
+
+                  <TextBlock Text="Финальное сообщение покупателю (кнопка «✅ Готово»)" Style="{StaticResource Sub}" FontSize="11.5" Margin="0,0,0,4"/>
+                  <TextBox x:Name="doneMsgBox" FontSize="12" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120" MaxHeight="190" VerticalScrollBarVisibility="Auto"/>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+
+        <!-- Липкая нижняя панель сохранения -->
+        <Border Grid.Row="1" Background="{StaticResource Side}" BorderBrush="{StaticResource Border}" BorderThickness="0,1,0,0" Padding="30,12">
+          <DockPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Padding="20,9" FontSize="13.5" Margin="12,0,0,0" Content="💾 Сохранить все настройки" Click="OrdersSaveConn_Click"/>
+            <TextBlock x:Name="ordersConnHint" Style="{StaticResource Sub}" FontSize="12.5" VerticalAlignment="Center" Text="Изменения сохраняются в config.json рядом с программой."/>
+          </DockPanel>
+        </Border>
+      </Grid>
+
+      <!-- ===== 4. ЗАПУСК GTA ===== -->
+      <Grid x:Name="pagePlay">
+        <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="30,24,30,16">
+            <TextBlock Text="Запуск GTA" Style="{StaticResource H1}"/>
+            <TextBlock Text="Выбери редакцию и лаунчер. Программа подставит файлы, пропишет -nobattleye, выйдет из прошлого аккаунта и откроет лаунчер — дальше входи и запускай GTA через Cherax." Style="{StaticResource Sub}"/>
+
+            <TextBlock Text="РЕДАКЦИЯ" Style="{StaticResource Section}"/>
+            <UniformGrid Columns="2">
+              <RadioButton x:Name="rbEnh" Style="{StaticResource Choice}" GroupName="ed" Checked="Selection_Changed">
+                <StackPanel>
+                  <TextBlock Text="GTA V Enhanced" FontSize="16" FontWeight="SemiBold"/>
+                  <TextBlock x:Name="enhPath" Style="{StaticResource Sub}" FontSize="11.5" Margin="0,4,0,10" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                  <WrapPanel>
+                    <Border Style="{StaticResource Chip}"><TextBlock x:Name="enhDisk" Style="{StaticResource ChipText}"/></Border>
+                    <Border Style="{StaticResource Chip}"><TextBlock x:Name="enhSize" Style="{StaticResource ChipText}"/></Border>
+                    <Border Style="{StaticResource Chip}"><TextBlock x:Name="enhCur" Style="{StaticResource ChipText}"/></Border>
+                  </WrapPanel>
+                </StackPanel>
+              </RadioButton>
+              <RadioButton x:Name="rbLeg" Style="{StaticResource Choice}" GroupName="ed" Margin="0" Checked="Selection_Changed">
+                <StackPanel>
+                  <TextBlock Text="GTA V Legacy" FontSize="16" FontWeight="SemiBold"/>
+                  <TextBlock x:Name="legPath" Style="{StaticResource Sub}" FontSize="11.5" Margin="0,4,0,10" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                  <WrapPanel>
+                    <Border Style="{StaticResource Chip}"><TextBlock x:Name="legDisk" Style="{StaticResource ChipText}"/></Border>
+                    <Border Style="{StaticResource Chip}"><TextBlock x:Name="legSize" Style="{StaticResource ChipText}"/></Border>
+                    <Border Style="{StaticResource Chip}"><TextBlock x:Name="legCur" Style="{StaticResource ChipText}"/></Border>
+                  </WrapPanel>
+                </StackPanel>
+              </RadioButton>
+            </UniformGrid>
+
+            <TextBlock Text="ЛАУНЧЕР" Style="{StaticResource Section}"/>
+            <UniformGrid Columns="3">
+              <RadioButton x:Name="rbSteam" Style="{StaticResource Choice}" GroupName="pl" Checked="Selection_Changed">
+                <StackPanel>
+                  <StackPanel Orientation="Horizontal">
+                    <Ellipse Width="10" Height="10" Fill="#66C0F4" Margin="0,0,8,0"/>
+                    <TextBlock Text="Steam" FontSize="15" FontWeight="SemiBold"/>
+                  </StackPanel>
+                  <TextBlock x:Name="stSteam" Style="{StaticResource Sub}" FontSize="11.5" Margin="0,6,0,0"/>
+                </StackPanel>
+              </RadioButton>
+              <RadioButton x:Name="rbRockstar" Style="{StaticResource Choice}" GroupName="pl" Checked="Selection_Changed">
+                <StackPanel>
+                  <StackPanel Orientation="Horizontal">
+                    <Ellipse Width="10" Height="10" Fill="#FCAF17" Margin="0,0,8,0"/>
+                    <TextBlock Text="Rockstar" FontSize="15" FontWeight="SemiBold"/>
+                  </StackPanel>
+                  <TextBlock x:Name="stRockstar" Style="{StaticResource Sub}" FontSize="11.5" Margin="0,6,0,0"/>
+                </StackPanel>
+              </RadioButton>
+              <RadioButton x:Name="rbEpic" Style="{StaticResource Choice}" GroupName="pl" Margin="0" Checked="Selection_Changed">
+                <StackPanel>
+                  <StackPanel Orientation="Horizontal">
+                    <Ellipse Width="10" Height="10" Fill="#E6E6E6" Margin="0,0,8,0"/>
+                    <TextBlock Text="Epic Games" FontSize="15" FontWeight="SemiBold"/>
+                  </StackPanel>
+                  <TextBlock x:Name="stEpic" Style="{StaticResource Sub}" FontSize="11.5" Margin="0,6,0,0"/>
+                </StackPanel>
+              </RadioButton>
+            </UniformGrid>
+
+            <DockPanel Margin="0,18,0,8">
+              <Button DockPanel.Dock="Right" Style="{StaticResource Small}" Click="Refresh_Click" ToolTip="Проверить заново">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="&#xE72C;" FontFamily="{StaticResource Icons}" Margin="0,1,6,0"/>
+                  <TextBlock Text="Обновить"/>
+                </StackPanel>
+              </Button>
+              <TextBlock Text="ПРОВЕРКИ ПЕРЕД ЗАПУСКОМ" Style="{StaticResource Section}" Margin="0" VerticalAlignment="Center"/>
+            </DockPanel>
+            <Border Style="{StaticResource Card}" Padding="16,10">
+              <ItemsControl x:Name="checksList" ItemTemplate="{StaticResource CheckTpl}"/>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+
+        <!-- Нижняя панель запуска -->
+        <Border Grid.Row="1" Background="{StaticResource Side}" BorderBrush="{StaticResource Border}" BorderThickness="0,1,0,0" Padding="30,14">
+          <StackPanel>
+            <StackPanel Margin="0,0,0,10">
+              <TextBlock x:Name="playSummary" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <TextBlock x:Name="playStatus" Style="{StaticResource Sub}" Margin="0,2,0,0" TextWrapping="Wrap"/>
+            </StackPanel>
+            <DockPanel>
+              <Button x:Name="btnPlay" DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="Play_Click" MinWidth="220" Padding="18,10" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal">
+                  <TextBlock Text="&#xE768;" FontFamily="{StaticResource Icons}" Foreground="#06140C" Margin="0,2,10,0"/>
+                  <TextBlock Text="ПОДГОТОВИТЬ + ЛАУНЧЕР" Foreground="#06140C" FontWeight="Bold"/>
+                </StackPanel>
+              </Button>
+              <WrapPanel VerticalAlignment="Center">
+                <Button Style="{StaticResource Btn}" Margin="0,0,8,0" Padding="12,9" Click="OrderLaunchCherax_Click"
+                        Content="⚡ Cherax" ToolTip="Открыть Cherax.exe"/>
+                <Button Style="{StaticResource Btn}" Margin="0,0,8,0" Padding="12,9" Click="OrderLaunchFarmBot_Click"
+                        Content="📈 FarmBot" ToolTip="Открыть FarmBot ULTRA.exe"/>
+                <Button Style="{StaticResource Btn}" Margin="0,0,8,0" Padding="12,9" Click="FixRockstar1007_Click"
+                        Content="🛠 Фикс RGL 1007" ToolTip="При ошибке 1007 Rockstar: удалить лаунчер + папку Social Club в Документах и переустановить автоматически"/>
+                <Button x:Name="btnSwitchOnly" Style="{StaticResource Btn}" Margin="0,0,8,0" Padding="12,9" Click="SwitchOnly_Click"
+                        Content="Только подставить файлы" ToolTip="Подставить файлы выбранного лаунчера без сброса входа и открытия лаунчера"/>
+              </WrapPanel>
+            </DockPanel>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- ===== 5. ДИСКИ ===== -->
+      <ScrollViewer x:Name="pageDisks" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="30,24,30,24">
+          <TextBlock Text="Диски" Style="{StaticResource H1}"/>
+          <TextBlock Text="Перенос игры на другой диск. Steam, Rockstar и Epic продолжат находить её по старым путям — ничего перенастраивать не нужно." Style="{StaticResource Sub}"/>
+
+          <TextBlock Text="ЧТО ПЕРЕНОСИМ" Style="{StaticResource Section}"/>
+          <UniformGrid Columns="2">
+            <RadioButton x:Name="dEnh" Style="{StaticResource Choice}" GroupName="ded" Checked="DiskEdition_Changed" IsChecked="True">
+              <TextBlock Text="GTA V Enhanced" FontSize="15" FontWeight="SemiBold"/>
+            </RadioButton>
+            <RadioButton x:Name="dLeg" Style="{StaticResource Choice}" GroupName="ded" Margin="0" Checked="DiskEdition_Changed">
+              <TextBlock Text="GTA V Legacy" FontSize="15" FontWeight="SemiBold"/>
+            </RadioButton>
+          </UniformGrid>
+
+          <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+            <StackPanel>
+              <TextBlock Text="Сейчас лежит" Style="{StaticResource Sub}"/>
+              <TextBlock x:Name="dCurPath" FontSize="15" FontWeight="SemiBold" Margin="0,4,0,4"/>
+              <TextBlock x:Name="dCurInfo" Style="{StaticResource Sub}"/>
+            </StackPanel>
+          </Border>
+
+          <TextBlock Text="КУДА" Style="{StaticResource Section}"/>
+          <ItemsControl x:Name="driveList">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <RadioButton Style="{StaticResource Choice}" GroupName="drv" Margin="0,0,10,10" Width="230" IsEnabled="{Binding Enabled}" Checked="Drive_Checked" Tag="{Binding}">
+                  <StackPanel>
+                    <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding Line1}" Style="{StaticResource Sub}" FontSize="11.5" Margin="0,4,0,0"/>
+                    <TextBlock Text="{Binding Line2}" Style="{StaticResource Sub}" FontSize="11.5" Foreground="{Binding Line2Brush}"/>
+                  </StackPanel>
+                </RadioButton>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <DockPanel Margin="0,4,0,0">
+            <Button DockPanel.Dock="Right" Style="{StaticResource Btn}" Margin="8,0,0,0" Content="Обзор…" Click="Browse_Click"/>
+            <TextBox x:Name="dTarget" TextChanged="DTarget_Changed"/>
+          </DockPanel>
+
+          <Border x:Name="dBlockBox" Style="{StaticResource Card}" Margin="0,12,0,0" BorderBrush="#5A4316" Visibility="Collapsed">
+            <DockPanel>
+              <StackPanel Orientation="Horizontal">
+                <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource Icons}" Foreground="{StaticResource WarnBrush}" Margin="0,2,10,0"/>
+                <TextBlock x:Name="dBlockers" Foreground="#E3C27A"/>
+              </StackPanel>
+            </DockPanel>
+          </Border>
+
+          <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+            <Button x:Name="btnMove" Style="{StaticResource Primary}" FontSize="14" Padding="22,10" Content="Перенести" Click="Move_Click"/>
+            <Button x:Name="btnCancelMove" Style="{StaticResource Danger}" Margin="12,0,0,0" Content="Отменить перенос" Click="CancelMove_Click" Visibility="Collapsed"/>
+          </StackPanel>
+          <StackPanel x:Name="moveProgressBox" Margin="0,16,0,0" Visibility="Collapsed">
+            <ProgressBar x:Name="moveProgress" Maximum="100"/>
+            <TextBlock x:Name="moveProgressText" Style="{StaticResource Sub}" Margin="0,6,0,0"/>
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- ===== 6. ПРОФИЛИ ===== -->
+      <ScrollViewer x:Name="pageProfiles" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="30,24,30,24">
+          <TextBlock Text="Профили" Style="{StaticResource H1}"/>
+          <TextBlock Text="Профиль — это 2–3 маленьких файла конкретного лаунчера (title.rgl, versioninfo.txt, index.bin). Всё остальное у лаунчеров общее. Файлы профилей защищены от записи." Style="{StaticResource Sub}"/>
+
+          <TextBlock Text="СОСТОЯНИЕ" Style="{StaticResource Section}"/>
+          <Border Style="{StaticResource Card}" Padding="0">
+            <ItemsControl x:Name="profileTable">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1" Padding="16,11">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="150"/><ColumnDefinition Width="110"/><ColumnDefinition Width="*"/><ColumnDefinition Width="150"/><ColumnDefinition Width="130"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Text="{Binding Edition}" FontWeight="SemiBold"/>
+                      <TextBlock Grid.Column="1" Text="{Binding Platform}"/>
+                      <TextBlock Grid.Column="2" Text="{Binding Files}" Style="{StaticResource Sub}" FontSize="12"/>
+                      <TextBlock Grid.Column="3" Text="{Binding Saved}" Style="{StaticResource Sub}" FontSize="12"/>
+                      <TextBlock Grid.Column="4" Text="{Binding State}" Foreground="{Binding StateBrush}" FontSize="12" FontWeight="SemiBold"/>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Border>
+
+          <TextBlock Text="ОБСЛУЖИВАНИЕ (ПОСЛЕ ОБНОВЛЕНИЙ ИГРЫ)" Style="{StaticResource Section}"/>
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Left" Text="&#xE72E;" FontFamily="{StaticResource Icons}" FontSize="18" Foreground="{StaticResource WarnBrush}" Margin="0,2,12,0"/>
+                <CheckBox x:Name="unlock" DockPanel.Dock="Right" Content="Разблокировать" Checked="Unlock_Changed" Unchecked="Unlock_Changed" VerticalAlignment="Center"/>
+                <TextBlock Text="Пересохранение профиля нужно только после того, как лаунчер сам проверил/обновил файлы игры (например после патча). В остальных случаях ничего здесь не трогай." Foreground="#C4C9D4"/>
+              </DockPanel>
+
+              <StackPanel x:Name="maintPanel" IsEnabled="False" Opacity="0.4" Margin="0,16,0,0">
+                <TextBlock Text="Какой профиль" Style="{StaticResource Sub}" Margin="0,0,0,6"/>
+                <WrapPanel>
+                  <RadioButton x:Name="pEnh" Style="{StaticResource Choice}" GroupName="ped" Checked="Maint_Changed" IsChecked="True"><TextBlock Text="Enhanced"/></RadioButton>
+                  <RadioButton x:Name="pLeg" Style="{StaticResource Choice}" GroupName="ped" Checked="Maint_Changed" Margin="0,0,28,0"><TextBlock Text="Legacy"/></RadioButton>
+                  <RadioButton x:Name="pSteam" Style="{StaticResource Choice}" GroupName="ppl" Checked="Maint_Changed" IsChecked="True"><TextBlock Text="Steam"/></RadioButton>
+                  <RadioButton x:Name="pRockstar" Style="{StaticResource Choice}" GroupName="ppl" Checked="Maint_Changed"><TextBlock Text="Rockstar"/></RadioButton>
+                  <RadioButton x:Name="pEpic" Style="{StaticResource Choice}" GroupName="ppl" Checked="Maint_Changed"><TextBlock Text="Epic"/></RadioButton>
+                </WrapPanel>
+
+                <TextBlock Text="Что изменится" Style="{StaticResource Sub}" Margin="0,16,0,6"/>
+                <Border Background="{StaticResource Surface2}" CornerRadius="8" Padding="12,8">
+                  <TextBlock x:Name="maintPreview" FontFamily="Consolas" FontSize="12"/>
+                </Border>
+                <TextBlock x:Name="maintError" Foreground="{StaticResource ErrBrush}" Margin="0,8,0,0"/>
+
+                <TextBlock Text="Для подтверждения впиши слово ПЕРЕЗАПИСАТЬ" Style="{StaticResource Sub}" Margin="0,14,0,6"/>
+                <StackPanel Orientation="Horizontal">
+                  <TextBox x:Name="maintConfirm" Width="220" TextChanged="MaintConfirm_Changed"/>
+                  <Button x:Name="btnCapture" Style="{StaticResource Danger}" Margin="10,0,0,0" Content="Пересохранить профиль" IsEnabled="False" Click="Capture_Click"/>
+                </StackPanel>
+
+                <TextBlock Text="Резервные копии этого профиля" Style="{StaticResource Sub}" Margin="0,18,0,6"/>
+                <TextBlock x:Name="noBackups" Text="Пока нет — копия создаётся автоматически перед каждой перезаписью." Style="{StaticResource Sub}" FontSize="12"/>
+                <ItemsControl x:Name="backupList">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <DockPanel Margin="0,3">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Small}" Content="Восстановить" Tag="{Binding}" Click="Restore_Click"/>
+                        <TextBlock Text="{Binding}" VerticalAlignment="Center"/>
+                      </DockPanel>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- ===== 7. ГАЙД ===== -->
+      <ScrollViewer x:Name="pageGuide" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="30,24,30,32" MaxWidth="860" HorizontalAlignment="Left">
+          <TextBlock Text="Гайд" Style="{StaticResource H1}"/>
+          <TextBlock Text="Как настроить ИИ (CLIProxyAPI), автоответчик FunPay с Humanizer, песочницу, запуск через Cherax и подмену файлов." Style="{StaticResource Sub}"/>
+
+          <TextBlock Text="ИИ, ПЕСОЧНИЦА, CLIPROXYAPI И АВТООТВЕТЧИК FUNPAY" Style="{StaticResource Section}"/>
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <TextBlock Style="{StaticResource GuideH}" Text="1. Разделы «Настройки» и «ИИ и Чат»"/>
+              <TextBlock Style="{StaticResource GuideP}" Text="• «Настройки» разделены на три чистые вкладки: «🔑 FunPay и Система» (golden_key со скрытием 👁, автозапуск в трей, звук), «🤖 Нейросеть и CLIProxyAPI» (выбор модели, Effort, управление локальным прокси и OAuth) и «🎮 Игра, Софт и Шаблоны» (пути к Cherax/FarmBot и настраиваемые тексты запроса кода и завершения заказа).&#x0a;• «ИИ и Чат» — рабочее место для настройки промпта продавца, режима «Humanizer» (живой стиль без markdown-звёздочек **, списков и штампов) и встроенной Песочницы, где можно тестировать ответы ИИ на любых фразах без отправки сообщений на FunPay."/>
+
+              <TextBlock Style="{StaticResource GuideH}" Text="2. Установка и настройка CLIProxyAPI"/>
+              <TextBlock Style="{StaticResource GuideP}" Text="• Открой «Настройки» → «🤖 Нейросеть и CLIProxyAPI» → выбери «CLIProxyAPI».&#x0a;• Нажми «⬇ Установить» или, если CLIProxyAPI уже стоит в системе, нажми «🔑 Из config.yaml» для автоподхвата порта и API-ключа.&#x0a;• Авторизуйся через кнопки OAuth (Gemini / Antigravity / Codex / Claude), нажми «▶ Запустить», затем «Модели», выбери нужную модель (например gemini-4-hydrogen-xhigh с Effort: low или medium) и нажми «Проверить ИИ»."/>
+
+              <TextBlock Style="{StaticResource GuideH}" Text="3. Автоответчик и живой чат прямо из карточки заказа"/>
+              <TextBlock Style="{StaticResource GuideP}" Margin="0" Text="• Покупатели определяются через FunPayAPI по просматриваемому лоту (looking_link) + память ранее открытых GTA-чатов, даже если клиент ушёл в общий /chat/.&#x0a;• На каждой карточке заказа есть кнопка «💬 Чат» — открывает диалог с покупателем, быстрые кнопки-ответы и отправку сообщения прямо из программы.&#x0a;• Если ты ответишь покупателю сам, включится авто-пауза ИИ для этого чата (вернуть ИИ можно кнопкой «▶ Вернуть ИИ»)."/>
+            </StackPanel>
+          </Border>
+
+          <TextBlock Text="ПОДМЕНА ФАЙЛОВ И ПАПКИ ИГРЫ (ОПЦИОНАЛЬНО)" Style="{StaticResource Section}"/>
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <TextBlock Style="{StaticResource GuideP}" Text="У каждой редакции (Enhanced / Legacy) может быть одна общая папка с игрой, куда Steam, Rockstar и Epic смотрят через ссылки (junction). Отличаются только 2–3 маленьких служебных файла (title.rgl, versioninfo.txt, index.bin)."/>
+              <TextBlock Style="{StaticResource GuideP}" Margin="0" Text="По умолчанию «Подставлять файлы профилей» выключено — программа не трогает файлы игры, а закрывает лишние лаунчеры, сбрасывает сессию входа, прописывает -nobattleye и -uilanguage american (для точного OCR в FarmBot ULTRA) и открывает нужный лаунчер."/>
+            </StackPanel>
+          </Border>
+
+          <TextBlock Text="ПЕРВАЯ НАСТРОЙКА ПАПОК ИГРЫ" Style="{StaticResource Section}"/>
+          <Border Style="{StaticResource Card}">
+            <StackPanel>
+              <TextBlock Style="{StaticResource GuideP}" Text="1. Положи GTASwitch.exe в постоянную папку (например C:\GTASwitch) — настройки и профили хранятся рядом с ним."/>
+              <TextBlock Style="{StaticResource GuideP}" Text="2. Вкладка «Папки игры» → выбери основную папку для каждой редакции (лучше на SSD) → «Сделать основной папкой»."/>
+              <TextBlock Style="{StaticResource GuideP}" Margin="0" Text="3. При необходимости привяжи остальные лаунчеры по кнопке «Настроить» или объедини лишние копии игры кнопкой «Объединить»."/>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- ===== 8. ПАПКИ ИГРЫ (бывшая «Настройка», строится в коде) ===== -->
+      <ScrollViewer x:Name="pageSetup" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+        <StackPanel x:Name="setupRoot" Margin="30,24,30,32"/>
+      </ScrollViewer>
+
+      <!-- ===== 9. ЖУРНАЛ (С ФИЛЬТРАМИ И ПОИСКОМ) ===== -->
+      <DockPanel x:Name="pageLog" Visibility="Collapsed" Margin="30,24,30,24">
+        <StackPanel DockPanel.Dock="Top">
+          <TextBlock Text="Журнал событий" Style="{StaticResource H1}"/>
+          <TextBlock Text="История работы программы, ответов ИИ и запуска лаунчеров (сохраняется в log.txt)." Style="{StaticResource Sub}" Margin="0,0,0,12"/>
+          <DockPanel Margin="0,0,0,10">
+            <TextBox x:Name="logSearchBox" DockPanel.Dock="Right" Width="250" FontSize="12.5" Padding="9,5" TextChanged="LogSearch_Changed"
+                     ToolTip="Фильтр строк журнала по тексту"/>
+            <WrapPanel VerticalAlignment="Center">
+              <RadioButton x:Name="logFilterAll" Style="{StaticResource SubTab}" GroupName="logFlt" Content="Все" Padding="12,5" FontSize="12" IsChecked="True" Checked="LogFilter_Changed"/>
+              <RadioButton x:Name="logFilterAi" Style="{StaticResource SubTab}" GroupName="logFlt" Content="🤖 ИИ-чат" Padding="12,5" FontSize="12" Checked="LogFilter_Changed"/>
+              <RadioButton x:Name="logFilterProxy" Style="{StaticResource SubTab}" GroupName="logFlt" Content="⚡ CLIProxy" Padding="12,5" FontSize="12" Checked="LogFilter_Changed"/>
+              <RadioButton x:Name="logFilterGame" Style="{StaticResource SubTab}" GroupName="logFlt" Content="🎮 Игра / Лаунчеры" Padding="12,5" FontSize="12" Checked="LogFilter_Changed"/>
+            </WrapPanel>
+          </DockPanel>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,12,0,0">
+          <Button Style="{StaticResource Btn}" Content="Открыть папку программы" Click="OpenFolder_Click"/>
+          <Button Style="{StaticResource Btn}" Content="Скопировать журнал" Margin="8,0,0,0" Click="CopyLog_Click"/>
+          <Button Style="{StaticResource Btn}" Content="Очистить экран" Margin="8,0,0,0" Click="ClearLogView_Click"/>
+        </StackPanel>
+        <TextBox x:Name="logBox" IsReadOnly="True" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"/>
+      </DockPanel>
+    </Grid>
+  </Grid>
+</Window>

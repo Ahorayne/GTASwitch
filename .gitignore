@@ -1,0 +1,27 @@
+# Личные конфиги, сессии и логи (НИКОГДА не коммитить!)
+config.json
+orders_local.json
+log.txt
+*.log
+
+# Локальные данные, профили, кэш и прокси
+profiles/
+cache/
+CLIProxyAPI/
+publish/
+Для друга/
+
+# Сборки и временные EXE
+src/bin/
+src/obj/
+bin/
+obj/
+*.exe
+*.dll
+*.pdb
+*.zip
+*.cmd
+*.tmp
+*.download
+.vs/
+.idea/
