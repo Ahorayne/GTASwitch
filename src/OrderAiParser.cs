@@ -490,23 +490,30 @@ public static class OrderAiParser
     internal static AiParsedOrder ParseModelResponse(string raw)
     {
         var clean = ExtractJsonObject(raw);
-        if (string.IsNullOrEmpty(clean)) return null;
+        if (string.IsNullOrEmpty(clean) || !clean.StartsWith('{')) return null;
 
-        using var doc = JsonDocument.Parse(clean);
-        var root = doc.RootElement;
-        if (root.ValueKind != JsonValueKind.Object) return null;
-
-        return new AiParsedOrder
+        try
         {
-            Platform = NormalizePlatform(GetStr(root, "platform")),
-            Edition = NormalizeEdition(GetStr(root, "edition")),
-            Level = GetLong(root, "level") is long lv && lv >= 1 && lv <= 8000 ? (int)lv : null,
-            LevelNotNeeded = GetBool(root, "level_not_needed"),
-            Login = GetStr(root, "login"),
-            Password = GetStr(root, "password"),
-            Code = GetStr(root, "code"),
-            AmountUsd = GetLong(root, "amount_usd") is long amt && amt > 0 ? amt : null,
-        };
+            using var doc = JsonDocument.Parse(clean);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+
+            return new AiParsedOrder
+            {
+                Platform = NormalizePlatform(GetStr(root, "platform")),
+                Edition = NormalizeEdition(GetStr(root, "edition")),
+                Level = GetLong(root, "level") is long lv && lv >= 1 && lv <= 8000 ? (int)lv : null,
+                LevelNotNeeded = GetBool(root, "level_not_needed"),
+                Login = GetStr(root, "login"),
+                Password = GetStr(root, "password"),
+                Code = GetStr(root, "code"),
+                AmountUsd = GetLong(root, "amount_usd") is long amt && amt > 0 ? amt : null,
+            };
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     internal static AiChatDecision ParseChatDecision(string raw)
@@ -515,26 +522,69 @@ public static class OrderAiParser
         if (string.IsNullOrEmpty(clean))
             return new AiChatDecision { ShouldReply = false, Reason = "Пустой ответ" };
 
-        using var doc = JsonDocument.Parse(clean);
-        var root = doc.RootElement;
-        if (root.ValueKind != JsonValueKind.Object)
-            return new AiChatDecision { ShouldReply = false, Reason = "Некорректный JSON" };
+        if (clean.StartsWith('{'))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(clean);
+                var root = doc.RootElement;
+                if (root.ValueKind != JsonValueKind.Object)
+                    return new AiChatDecision { ShouldReply = false, Reason = "Некорректный JSON" };
 
-        var should = GetBool(root, "should_reply");
-        var reply = GetStr(root, "reply");
-        var needsGta = GetBool(root, "needs_gta_cmd");
-        var reason = GetStr(root, "reason") ?? "";
+                var should = GetBool(root, "should_reply");
+                var reply = GetStr(root, "reply");
+                var needsGta = GetBool(root, "needs_gta_cmd");
+                var reason = GetStr(root, "reason") ?? "";
 
-        if (!should || string.IsNullOrWhiteSpace(reply))
-            return new AiChatDecision { ShouldReply = false, Reason = reason };
+                if (!should || string.IsNullOrWhiteSpace(reply))
+                    return new AiChatDecision { ShouldReply = false, Reason = reason };
 
-        if (reply.Contains("```", StringComparison.Ordinal))
+                if (reply.Contains("```", StringComparison.Ordinal))
+                    return new AiChatDecision { ShouldReply = false, Reason = "Заблокирован код в ответе" };
+
+                if (reply.Length > 1500)
+                    reply = reply[..1500].Trim();
+
+                return new AiChatDecision { ShouldReply = true, Reply = reply, NeedsGtaCmd = needsGta, Reason = reason };
+            }
+            catch (JsonException)
+            {
+                if (Regex.IsMatch(clean, @"""should_reply""\s*:\s*false", RegexOptions.IgnoreCase))
+                    return new AiChatDecision { ShouldReply = false, Reason = "should_reply=false" };
+
+                var mReply = Regex.Match(clean, @"""reply""\s*:\s*""((?:\\.|[^""\\])*)""", RegexOptions.Singleline);
+                if (mReply.Success)
+                {
+                    string replyFallback = null;
+                    try { replyFallback = JsonSerializer.Deserialize<string>("\"" + mReply.Groups[1].Value + "\""); }
+                    catch { replyFallback = Regex.Unescape(mReply.Groups[1].Value); }
+
+                    replyFallback = replyFallback?.Trim();
+                    if (!string.IsNullOrWhiteSpace(replyFallback))
+                    {
+                        if (replyFallback.Contains("```", StringComparison.Ordinal))
+                            return new AiChatDecision { ShouldReply = false, Reason = "Заблокирован код в ответе" };
+                        if (replyFallback.Length > 1500)
+                            replyFallback = replyFallback[..1500].Trim();
+                        bool needsGta = Regex.IsMatch(clean, @"""needs_gta_cmd""\s*:\s*true", RegexOptions.IgnoreCase);
+                        return new AiChatDecision { ShouldReply = true, Reply = replyFallback, NeedsGtaCmd = needsGta, Reason = "json-fallback" };
+                    }
+                }
+                return new AiChatDecision { ShouldReply = false, Reason = "Некорректный JSON" };
+            }
+        }
+
+        // Нейросеть иногда отвечает обычным русским текстом без JSON-обёртки (0xD0)
+        if ((raw ?? "").Contains("```", StringComparison.Ordinal))
             return new AiChatDecision { ShouldReply = false, Reason = "Заблокирован код в ответе" };
 
-        if (reply.Length > 1500)
-            reply = reply[..1500].Trim();
+        var plain = clean.Trim().Trim('"', '«', '»').Trim();
+        if (plain.Length < 2)
+            return new AiChatDecision { ShouldReply = false, Reason = "Пустой текст" };
+        if (plain.Length > 1500)
+            plain = plain[..1500].Trim();
 
-        return new AiChatDecision { ShouldReply = true, Reply = reply, NeedsGtaCmd = needsGta, Reason = reason };
+        return new AiChatDecision { ShouldReply = true, Reply = plain, NeedsGtaCmd = false, Reason = "plain-text fallback" };
     }
 
     static string GetStr(JsonElement obj, string prop)

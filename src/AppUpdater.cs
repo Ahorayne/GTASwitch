@@ -51,7 +51,7 @@ public sealed class ReleaseCheckResult
 
 public static class AppUpdater
 {
-    public const string CurrentVersion = "1.2.4";
+    public const string CurrentVersion = "1.2.5";
     public const string MinFarmBotEngineVersion = "1.2.3";
     public const string DefaultGitHubRepo = "Ahorayne/GTASwitch";
 
