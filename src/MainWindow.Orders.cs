@@ -276,12 +276,9 @@ public class OrderCardVM : INotifyPropertyChanged
     {
         if (!string.IsNullOrWhiteSpace(AiLogin) && !string.IsNullOrWhiteSpace(AiPassword))
             return (AiLogin.Trim(), AiPassword.Trim());
-        if (string.IsNullOrWhiteSpace(Creds)) return ("", "");
-        var t = Creds.Trim();
-        if (t.Equals("qr", StringComparison.OrdinalIgnoreCase)) return ("", "");
-        var parts = t.Split(new[] { ' ', '\t', '\r', '\n', ':', ';', '|' }, 2, StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length == 2 && !string.IsNullOrWhiteSpace(parts[0]) && !string.IsNullOrWhiteSpace(parts[1]))
-            return (parts[0].Trim(), parts[1].Trim());
+        var (l, p) = FunPayDirectClient.TryExtractLabeledOrPairCreds(Creds);
+        if (!string.IsNullOrEmpty(l) && !string.IsNullOrEmpty(p))
+            return (l, p);
         return ("", "");
     }
 
@@ -1096,7 +1093,7 @@ public sealed class FunPayDirectClient
         return (hasExplicit, allowedOfferIds, allowedChipsIds, allowedSubcatIds, allowedSubcatNames);
     }
 
-    public static string BuildSellerGtaCatalog(List<FunPayLotInfo> myLots, string allowedLotsConfig, int maxChars = 3500)
+    public static string BuildSellerGtaCatalog(List<FunPayLotInfo> myLots, string allowedLotsConfig, int maxChars = 9500)
     {
         if (myLots == null || myLots.Count == 0) return "";
         var (hasExplicit, allowedOfferIds, allowedChipsIds, allowedSubcatIds, _) = ResolveAllowedLotSets(myLots, allowedLotsConfig);
@@ -1312,13 +1309,19 @@ public sealed class FunPayDirectClient
             s.StartsWith("⌛", StringComparison.Ordinal) ||
             s.StartsWith("💎", StringComparison.Ordinal) ||
             s.StartsWith("🫧", StringComparison.Ordinal) ||
+            s.StartsWith("ℹ️", StringComparison.Ordinal) ||
+            s.StartsWith("⭐", StringComparison.Ordinal) ||
             Regex.IsMatch(s, @"^\[\d+/\d+\]"))
             return true;
         if (s.Contains("!аренда", StringComparison.OrdinalIgnoreCase) ||
             s.Contains("!кредиты", StringComparison.OrdinalIgnoreCase) ||
+            s.Contains("Чтобы получить аккаунт, напишите !acc", StringComparison.OrdinalIgnoreCase) ||
+            s.Contains("Ваш аккаунт готов", StringComparison.OrdinalIgnoreCase) ||
+            s.Contains("Ваш личный кабинет:", StringComparison.OrdinalIgnoreCase) ||
             (s.Contains("!гта", StringComparison.OrdinalIgnoreCase) && s.Contains('•')) ||
             s.Contains("ИНФОРМАЦИЯ О НАЧИСЛЕНИИ ВАЛЮТЫ", StringComparison.OrdinalIgnoreCase) ||
-            s.Contains("Оставьте отзыв, пожалуйста", StringComparison.OrdinalIgnoreCase))
+            s.Contains("Оставьте отзыв, пожалуйста", StringComparison.OrdinalIgnoreCase) ||
+            s.Contains("Оставьте отзыв — получите", StringComparison.OrdinalIgnoreCase))
             return true;
         return false;
     }
@@ -1417,13 +1420,24 @@ public sealed class FunPayDirectClient
     }
 
     public static (bool shouldPause, long manualMsgId) ShouldAutoPauseForManualReply(
-        List<ChatMsg> msgs, long myUserId, long resumeAfterMsgId)
+        List<ChatMsg> msgs,
+        long myUserId,
+        long resumeAfterMsgId,
+        DateTimeOffset? referenceNowUtc = null,
+        TimeSpan? maxManualAge = null)
     {
         if (msgs == null || myUserId <= 0) return (false, 0);
         long maxManualId = 0;
         foreach (var m in msgs)
         {
-            if (m.Author == myUserId && !m.ByBot && m.Id > resumeAfterMsgId && m.Id > maxManualId)
+            if (m.Author != myUserId || m.ByBot || m.Id <= resumeAfterMsgId)
+                continue;
+            if (IsCardinalAutoMessage(m.Text))
+                continue;
+            if (referenceNowUtc.HasValue && maxManualAge.HasValue && m.SentAtUtc.HasValue &&
+                (referenceNowUtc.Value - m.SentAtUtc.Value) > maxManualAge.Value)
+                continue;
+            if (m.Id > maxManualId)
                 maxManualId = m.Id;
         }
         return maxManualId > 0 ? (true, maxManualId) : (false, 0);
@@ -1464,6 +1478,7 @@ public sealed class FunPayDirectClient
         // Находим срез сообщений конкретного заказа (#ID)
         int startIdx = allMsgs.FindLastIndex(m => m.Author == 0 && m.Text.Contains("#" + o.Id, StringComparison.OrdinalIgnoreCase));
         List<ChatMsg> slice;
+        List<ChatMsg> preSlice = new();
         string purchaseSysMsg = "";
         if (startIdx >= 0)
         {
@@ -1481,23 +1496,39 @@ public sealed class FunPayDirectClient
                 }
             }
             slice = allMsgs.Skip(startIdx + 1).Take(endIdx - startIdx - 1).ToList();
+
+            int prevOrderIdx = -1;
+            for (int i = startIdx - 1; i >= 0; i--)
+            {
+                if (allMsgs[i].Author == 0 &&
+                    (allMsgs[i].Text.Contains("оплатил заказ #", StringComparison.OrdinalIgnoreCase) ||
+                     allMsgs[i].Text.Contains("вернул деньги", StringComparison.OrdinalIgnoreCase) ||
+                     allMsgs[i].Text.Contains("has paid for order #", StringComparison.OrdinalIgnoreCase)))
+                {
+                    prevOrderIdx = i;
+                    break;
+                }
+            }
+            int preFrom = Math.Max(prevOrderIdx + 1, startIdx - 8);
+            if (preFrom < startIdx)
+                preSlice = allMsgs.Skip(preFrom).Take(startIdx - preFrom).ToList();
         }
         else
         {
-            // Если история переписки длиннее 50 сообщений — берём всё после последнего чужого заказа
             int lastOtherOrder = allMsgs.FindLastIndex(m => m.Author == 0 &&
                 (m.Text.Contains("оплатил заказ #", StringComparison.OrdinalIgnoreCase) || m.Text.Contains("has paid for order #", StringComparison.OrdinalIgnoreCase)) &&
                 !m.Text.Contains("#" + o.Id, StringComparison.OrdinalIgnoreCase));
             slice = lastOtherOrder >= 0 ? allMsgs.Skip(lastOtherOrder + 1).ToList() : allMsgs;
         }
 
-        // Подсказка платформы из системного сообщения (раздел Деньги) или названия лота (если в названии ровно 1 платформа)
         string hintPlatform = DetectSingle(purchaseSysMsg, PlatformPatterns) ?? DetectSingle(o.Desc, PlatformPatterns) ?? "";
 
         string botStage = "platform";
         string platform = "";
         string edition = "";
         int? level = null;
+        string parsedLogin = "";
+        string parsedPass = "";
         string creds = "";
         string code = "";
         int codeRequests = 0;
@@ -1512,7 +1543,6 @@ public sealed class FunPayDirectClient
 
             if (msg.Author == MyUserId)
             {
-                // Бот / продавец
                 var pHit = DetectSingle(text, PlatformPatterns);
                 var eHit = DetectSingle(text, EditionPatterns);
                 if (text.Contains("✅") && pHit != null && eHit != null)
@@ -1530,10 +1560,11 @@ public sealed class FunPayDirectClient
                 else if (text.Contains("Отправил запрос на вход", StringComparison.OrdinalIgnoreCase) ||
                          text.Contains("Пришли сюда код", StringComparison.OrdinalIgnoreCase) ||
                          text.Contains("новый код ещё раз", StringComparison.OrdinalIgnoreCase) ||
-                         text.Contains("код еще раз", StringComparison.OrdinalIgnoreCase))
+                         text.Contains("код еще раз", StringComparison.OrdinalIgnoreCase) ||
+                         (!IsCardinalAutoMessage(text) && Regex.IsMatch(text, @"\b(пришли|скинь|кинь|отправь|дай|жду)\b.*\bкод\b|\bкод\b.*\b(почт\w*|стим\w*|steam|guard|вход\w*)\b", RegexOptions.IgnoreCase)))
                 {
                     codeRequests++;
-                    code = ""; // ждём новый код после этого запроса
+                    code = "";
                     botStage = "code";
                 }
                 else if (text.Contains("Принял ✅", StringComparison.OrdinalIgnoreCase) ||
@@ -1564,32 +1595,69 @@ public sealed class FunPayDirectClient
             {
                 lastBuyerMsg = text.Length > 300 ? text[..300] : text;
 
-                if (string.IsNullOrEmpty(platform))
-                    platform = DetectSingle(text, PlatformPatterns) ?? "";
-                if (string.IsNullOrEmpty(edition))
-                    edition = DetectSingle(text, EditionPatterns) ?? "";
+                var pDet = DetectSingle(text, PlatformPatterns);
+                var eDet = DetectSingle(text, EditionPatterns);
+                if (string.IsNullOrEmpty(platform) && pDet != null)
+                    platform = pDet;
+                if (string.IsNullOrEmpty(edition) && eDet != null)
+                    edition = eDet;
 
-                if (botStage == "level" || (level == null && botStage == "platform"))
+                // Сначала проверяем логин/пароль (включая ручной диалог без стадий Cardinal!)
+                var (lTry, pTry) = TryExtractLabeledOrPairCreds(text, allowUnlabeledPair: botStage is "creds" or "wait" or "code" || (!string.IsNullOrEmpty(platform) && pDet == null && eDet == null));
+                bool msgWasCreds = false;
+                if (!string.IsNullOrEmpty(lTry) && !string.IsNullOrEmpty(pTry))
                 {
-                    var lv = ParseLevel(text, alsoHadPlatformOrEdition: botStage == "platform");
-                    if (lv != null) level = lv;
+                    parsedLogin = lTry;
+                    parsedPass = pTry;
+                    creds = $"{lTry} {pTry}";
+                    msgWasCreds = true;
                 }
-
-                if (botStage == "creds")
+                else if (!string.IsNullOrEmpty(lTry) && string.IsNullOrEmpty(pTry))
                 {
-                    if (LooksLikeCreds(text))
-                        creds = text;
+                    parsedLogin = lTry;
+                    if (lTry.Equals("QR", StringComparison.OrdinalIgnoreCase))
+                        creds = "QR";
+                    else if (!string.IsNullOrEmpty(parsedPass))
+                        creds = $"{parsedLogin} {parsedPass}";
+                    else if (string.IsNullOrEmpty(creds))
+                        creds = lTry;
+                    msgWasCreds = true;
                 }
-                else if (string.IsNullOrEmpty(creds) && (botStage == "wait" || botStage == "code") && LooksLikeCreds(text) && !IsPurePlatformReply(text))
+                else if (string.IsNullOrEmpty(lTry) && !string.IsNullOrEmpty(pTry))
+                {
+                    parsedPass = pTry;
+                    if (!string.IsNullOrEmpty(parsedLogin))
+                        creds = $"{parsedLogin} {parsedPass}";
+                    msgWasCreds = true;
+                }
+                else if (botStage == "creds" && LooksLikeCreds(text))
                 {
                     creds = text;
+                    msgWasCreds = true;
                 }
 
-                if (botStage == "code" || codeRequests > 0)
+                // Уровень извлекаем ТОЛЬКО если это не сообщение с логином/паролем (либо явно написано "120 лвл")
+                var lv = ParseLevel(text, standaloneAllowed: botStage == "level" && !msgWasCreds);
+                if (lv != null && (!msgWasCreds || Regex.IsMatch(text, @"\b(лвл|lvl|уров\w*|ранг|rank)\b", RegexOptions.IgnoreCase)))
+                    level = lv;
+
+                if (!msgWasCreds && (botStage == "code" || codeRequests > 0 || Regex.IsMatch(text, @"^\s*код\s*[:=\-]?\s*[A-Z0-9]{4,8}\s*$", RegexOptions.IgnoreCase)))
                 {
                     var c = ExtractCode(text);
                     if (c != null) code = c;
                 }
+            }
+        }
+
+        // Если покупатель назвал платформу/версию за минуту до оплаты заказа — подхватываем из preSlice
+        if ((string.IsNullOrEmpty(platform) || string.IsNullOrEmpty(edition)) && preSlice.Count > 0)
+        {
+            foreach (var pm in preSlice.Where(m => m.Author == o.BuyerId))
+            {
+                if (string.IsNullOrEmpty(platform))
+                    platform = DetectSingle(pm.Text, PlatformPatterns) ?? "";
+                if (string.IsNullOrEmpty(edition))
+                    edition = DetectSingle(pm.Text, EditionPatterns) ?? "";
             }
         }
 
@@ -1600,12 +1668,21 @@ public sealed class FunPayDirectClient
         o.Edition = edition;
         o.Level = level;
         o.LevelText = level == null ? "Уточняется" : (level == 0 ? "Не нужен" : $"{level} LVL");
+        if (!string.IsNullOrEmpty(parsedLogin)) o.AiLogin = parsedLogin;
+        if (!string.IsNullOrEmpty(parsedPass)) o.AiPassword = parsedPass;
         o.Creds = creds;
         o.Code = code;
         o.CodeRequests = codeRequests;
         o.LastMsg = lastBuyerMsg;
 
         var transcriptLines = new List<string>();
+        foreach (var pm in preSlice)
+        {
+            if (pm.Author == 0) continue;
+            var pt = (pm.Text ?? "").Trim();
+            if (string.IsNullOrEmpty(pt) || IsCardinalAutoMessage(pt)) continue;
+            transcriptLines.Add((pm.Author == MyUserId ? "[Seller pre-order]: " : "[Buyer pre-order]: ") + pt);
+        }
         if (!string.IsNullOrWhiteSpace(purchaseSysMsg))
             transcriptLines.Add("[System]: " + purchaseSysMsg);
         foreach (var msg in slice)
@@ -1699,31 +1776,94 @@ public sealed class FunPayDirectClient
         return stripped.Length == 0;
     }
 
-    static int? ParseLevel(string text, bool alsoHadPlatformOrEdition)
+    public static int? ParseLevel(string text, bool standaloneAllowed)
     {
-        var t = (text ?? "").Trim().ToLowerInvariant();
-        if (Regex.IsMatch(t, @"не\s*(нужн|надо|важн)|^нет$|^-$|без\s*(уров|лвл)|любой|пофиг|^no$|оставь|не меня"))
-            return 0;
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var t = text.Trim();
 
-        // Если это общее сообщение вместе с платформой — убираем упоминания GTA 5 / Gen 9, чтобы не принять их за уровень
-        var cleaned = alsoHadPlatformOrEdition
-            ? Regex.Replace(t, @"\b(gta\s*v?|gen\s*9)\b", " ", RegexOptions.IgnoreCase)
-            : t;
-
-        if (alsoHadPlatformOrEdition && Regex.IsMatch(cleaned, @"^\s*\D*$"))
-            return null;
-        if (alsoHadPlatformOrEdition && !Regex.IsMatch(cleaned, @"\b(lvl|лвл|уров\w*|rank|ранг)\b") && !Regex.IsMatch(cleaned, @"\b\d{1,4}\b"))
-            return null;
-
-        var m = Regex.Match(cleaned.Replace(" ", ""), @"\d{1,4}");
-        if (m.Success && int.TryParse(m.Value, out var val) && val >= 1 && val <= 8000)
+        // Явный отказ от изменения уровня
+        if (Regex.IsMatch(t, @"\b(не\s*(нужн\w*|надо|трог\w*|меня\w*)|без\s*(уров\w*|лвл\w*)|оставь\s*(как\s*есть|мой|уров\w*|лвл\w*))\b", RegexOptions.IgnoreCase) ||
+            (standaloneAllowed && Regex.IsMatch(t, @"^\s*(нет|не\s*надо|не\s*нужен|0|-|no|любой|пофиг)\s*[!.)]*$", RegexOptions.IgnoreCase)))
         {
-            // На первом шаге без явного слова "уровень" не принимаем одиночную "5" от "GTA 5"
-            if (alsoHadPlatformOrEdition && !Regex.IsMatch(t, @"лвл|lvl|уров|rank|ранг") && val == 5 && t.Contains("gta"))
-                return null;
-            return val;
+            return 0;
         }
+
+        // Явное указание уровня рядом со словом лвл / lvl / уровень / ранг / rank
+        var mExplicit = Regex.Match(
+            t,
+            @"(?:(?:\b(?:лвл\w*|lvl|level|уров\w*|ранг\w*|rank)\s*[:=\-]?\s*(\d{1,4})\b)|(?:\b(\d{1,4})\s*(?:лвл\w*|lvl|level|уров\w*|ранг\w*|rank)\b))",
+            RegexOptions.IgnoreCase);
+        if (mExplicit.Success)
+        {
+            var numStr = mExplicit.Groups[1].Success ? mExplicit.Groups[1].Value : mExplicit.Groups[2].Value;
+            if (int.TryParse(numStr, out var val) && val >= 1 && val <= 8000)
+                return val;
+        }
+
+        // Голое число принимаем ТОЛЬКО когда бот прямо спросил уровень и сообщение состоит только из этого числа
+        if (standaloneAllowed)
+        {
+            var mBare = Regex.Match(t, @"^\s*(\d{1,4})\s*[!.)]*$");
+            if (mBare.Success && int.TryParse(mBare.Groups[1].Value, out var bareVal) && bareVal >= 1 && bareVal <= 8000)
+                return bareVal;
+        }
+
         return null;
+    }
+
+    public static (string login, string pass) TryExtractLabeledOrPairCreds(string text, bool allowUnlabeledPair = true)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return ("", "");
+        var t = text.Trim();
+        if (Regex.IsMatch(t, @"^(qr|кьюар|куар|по qr|qr[- ]?код)$", RegexOptions.IgnoreCase))
+            return ("QR", "");
+        if (IsPurePlatformReply(t))
+            return ("", "");
+
+        // 1. Поиск явно подписанных полей (ник / логин / почта + пароль / пасс) в одной или нескольких строках
+        var mLogin = Regex.Match(
+            t,
+            @"(?:^|[\s,;])(?:логин|лог|ник|никнейм|почта|мейл|мэйл|мыло|login|user|username|email|mail)\s*[:=\-]?\s*([^\s,;:]+)",
+            RegexOptions.IgnoreCase | RegexOptions.Multiline);
+        var mPass = Regex.Match(
+            t,
+            @"(?:^|[\s,;])(?:пароль|пасс|пас|пар|password|pass|pwd)\s*[:=\-]?\s*([^\s,;]+)",
+            RegexOptions.IgnoreCase | RegexOptions.Multiline);
+
+        if (mLogin.Success || mPass.Success)
+        {
+            var l = mLogin.Success ? mLogin.Groups[1].Value.Trim() : "";
+            var p = mPass.Success ? mPass.Groups[1].Value.Trim() : "";
+            return (l, p);
+        }
+
+        if (!allowUnlabeledPair)
+            return ("", "");
+
+        // 2. Формат email:password или login:password или две строки / два токена без русских бытовых слов
+        var lines = t.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                     .Select(x => x.Trim())
+                     .Where(x => x.Length > 0)
+                     .ToArray();
+        if (lines.Length == 2 && !lines[0].Contains(' ') && !lines[1].Contains(' ') &&
+            Regex.IsMatch(lines[0], @"^[A-Za-z0-9._@+\-]{3,64}$") && lines[1].Length >= 4)
+        {
+            return (lines[0], lines[1]);
+        }
+
+        if (lines.Length == 1)
+        {
+            var parts = t.Split(new[] { ' ', '\t', ':', ';', '|' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 2 &&
+                Regex.IsMatch(parts[0], @"^[A-Za-z0-9._@+\-]{3,64}$") &&
+                Regex.IsMatch(parts[1], @"^[\x21-\x7E]{4,64}$") &&
+                !Regex.IsMatch(parts[0], @"^(steam|epic|rockstar|legacy|enhanced|привет|давай|ладно|понял|спасибо)$", RegexOptions.IgnoreCase))
+            {
+                return (parts[0], parts[1]);
+            }
+        }
+
+        return ("", "");
     }
 
     static bool LooksLikeCreds(string text)
@@ -2748,15 +2888,10 @@ public partial class MainWindow
                 DockPanel.SetDock(btn, Dock.Right);
                 long cid = kv.Key;
                 string name = kv.Value;
-                btn.Click += (_, _) =>
+                btn.Click += async (_, _) =>
                 {
-                    localOrderState.ManualChats.Remove(cid);
-                    if (seenChatNodeMsgIds.TryGetValue(cid, out var latestId))
-                        localOrderState.ManualResumeAfterMsgId[cid] = latestId;
-                    SaveLocalOrdersState();
-                    UpdateAiChatQuickControls();
-                    RebuildFilteredOrderCards();
-                    AppendLog($"[ИИ-чат {name}] Возвращён под управление ИИ.");
+                    btn.IsEnabled = false;
+                    await ResumeAiForChatAsync(cid, name, triggerImmediateCheck: true);
                     if (localOrderState.ManualChats.Count == 0) dlg.Close();
                     else RebuildRows();
                 };
@@ -2790,25 +2925,75 @@ public partial class MainWindow
             Margin = new Thickness(0, 10, 0, 0),
             Padding = new Thickness(14, 7, 14, 7),
         };
-        btnAll.Click += (_, _) =>
+        btnAll.Click += async (_, _) =>
         {
-            foreach (var cid in localOrderState.ManualChats.Keys.ToList())
-            {
-                if (seenChatNodeMsgIds.TryGetValue(cid, out var latestId))
-                    localOrderState.ManualResumeAfterMsgId[cid] = latestId;
-            }
-            localOrderState.ManualChats.Clear();
-            SaveLocalOrdersState();
-            UpdateAiChatQuickControls();
-            RebuildFilteredOrderCards();
+            btnAll.IsEnabled = false;
+            var allIds = localOrderState.ManualChats.ToList();
+            foreach (var kv in allIds)
+                await ResumeAiForChatAsync(kv.Key, kv.Value, triggerImmediateCheck: false);
             AppendLog("[ИИ-чат] ИИ возвращён во все чаты.");
             dlg.Close();
+            _ = ProcessAiBuyerChatsAsync(latestOrders);
         };
         Grid.SetRow(btnAll, 2);
         root.Children.Add(btnAll);
 
         dlg.Content = root;
         dlg.ShowDialog();
+    }
+
+    async Task ResumeAiForChatAsync(long cid, string buyerName, bool triggerImmediateCheck)
+    {
+        localOrderState.ManualChats ??= new();
+        localOrderState.ManualResumeAfterMsgId ??= new();
+        localOrderState.AiRepliedMsgIds ??= new();
+
+        long maxId = 0;
+        if (seenChatNodeMsgIds.TryGetValue(cid, out var sId) && sId > maxId)
+            maxId = sId;
+        try
+        {
+            var liveMsgs = await fpClient.FetchChatHistoryByIdAsync(cid);
+            if (liveMsgs.Count > 0)
+            {
+                long liveMax = liveMsgs.Max(m => m.Id);
+                if (liveMax > maxId) maxId = liveMax;
+                // Защищаем именно прошлые ручные ответы продавца, но оставляем возможный неотвеченный вопрос покупателя открытым!
+                long maxManualSellerId = liveMsgs
+                    .Where(m => m.Author == fpClient.MyUserId && !m.ByBot)
+                    .Select(m => m.Id)
+                    .DefaultIfEmpty(0)
+                    .Max();
+                if (maxManualSellerId > 0)
+                    maxId = Math.Max(maxId, maxManualSellerId);
+            }
+        }
+        catch { }
+
+        localOrderState.ManualChats.Remove(cid);
+        if (maxId > 0)
+            localOrderState.ManualResumeAfterMsgId[cid] = maxId;
+
+        if (!core.Cfg.AiChatAutoReply)
+        {
+            core.Cfg.AiChatAutoReply = true;
+            if (chkAiChatAuto != null)
+            {
+                initializingOrders = true;
+                chkAiChatAuto.IsChecked = true;
+                initializingOrders = false;
+            }
+            core.SaveConfig();
+            AppendLog("[ИИ-чат] Автоответчик также включён глобально.");
+        }
+
+        SaveLocalOrdersState();
+        UpdateAiChatQuickControls();
+        RebuildFilteredOrderCards();
+        AppendLog($"[ИИ-чат {buyerName}] Возвращён под управление ИИ.");
+
+        if (triggerImmediateCheck && OrderAiParser.IsConfigured(core.Cfg))
+            await ProcessAiBuyerChatsAsync(latestOrders, forceCheckTopRead: false, forceSpecificChatId: cid);
     }
 
     async void OrderToggleManualChat_Click(object sender, RoutedEventArgs e)
@@ -2839,19 +3024,16 @@ public partial class MainWindow
 
         if (localOrderState.ManualChats.ContainsKey(cid))
         {
-            localOrderState.ManualChats.Remove(cid);
-            if (seenChatNodeMsgIds.TryGetValue(cid, out var latestId))
-                localOrderState.ManualResumeAfterMsgId[cid] = latestId;
-            AppendLog($"[ИИ-чат {vm.Buyer}] Возвращён ИИ.");
+            await ResumeAiForChatAsync(cid, vm.Buyer, triggerImmediateCheck: true);
         }
         else
         {
             localOrderState.ManualChats[cid] = vm.Buyer;
-            AppendLog($"[ИИ-чат {vm.Buyer}] Перехвачен на ручное управление (ИИ в этом чате молчит).");
+            AppendLog($"[ИИ-чат {vm.Buyer}] Перехвачен на ручное управление (ИИ в этом чате молчит, но логин/пароль/версию продолжает записывать).");
+            SaveLocalOrdersState();
+            UpdateAiChatQuickControls();
+            RebuildFilteredOrderCards();
         }
-        SaveLocalOrdersState();
-        UpdateAiChatQuickControls();
-        RebuildFilteredOrderCards();
     }
 
     async void AiCheckChatsNow_Click(object sender, RoutedEventArgs e)
@@ -3839,10 +4021,10 @@ public partial class MainWindow
         }
     }
 
-    async Task ProcessAiBuyerChatsAsync(List<OrderDto> currentOrders, bool forceCheckTopRead = false)
+    async Task ProcessAiBuyerChatsAsync(List<OrderDto> currentOrders, bool forceCheckTopRead = false, long forceSpecificChatId = 0)
     {
         if (aiChatBusy) return;
-        if (!forceCheckTopRead && (!core.Cfg.AiChatAutoReply || !OrderAiParser.IsConfigured(core.Cfg))) return;
+        if (!forceCheckTopRead && forceSpecificChatId <= 0 && (!core.Cfg.AiChatAutoReply || !OrderAiParser.IsConfigured(core.Cfg))) return;
         aiChatBusy = true;
         try
         {
@@ -3856,7 +4038,14 @@ public partial class MainWindow
             var candidates = FunPayDirectClient.SelectChatCandidates(
                 bookmarks, seenChatNodeMsgIds, localOrderState.AiRepliedMsgIds, ref aiChatBaselineReady, forceCheckTopRead);
 
-            if (!hadBaseline && aiChatBaselineReady && !forceCheckTopRead)
+            if (forceSpecificChatId > 0 && candidates.All(c => c.ChatId != forceSpecificChatId))
+            {
+                var foundBm = bookmarks.FirstOrDefault(b => b.ChatId == forceSpecificChatId)
+                              ?? new ChatBookmarkDto { ChatId = forceSpecificChatId, Username = "Покупатель", NodeMsgId = 0 };
+                candidates.Insert(0, foundBm);
+            }
+
+            if (!hadBaseline && aiChatBaselineReady && !forceCheckTopRead && forceSpecificChatId <= 0)
             {
                 int unreadCount = bookmarks.Count(b => b.Unread);
                 AppendLog($"[ИИ-чат] Инициализация: отслеживаю {bookmarks.Count} чатов (непрочитанных сейчас: {unreadCount}).");
@@ -3874,11 +4063,11 @@ public partial class MainWindow
 
             foreach (var chat in candidates)
             {
-                if (!forceCheckTopRead && !core.Cfg.AiChatAutoReply) break;
+                if (!forceCheckTopRead && forceSpecificChatId <= 0 && !core.Cfg.AiChatAutoReply) break;
 
                 if (localOrderState.ManualChats.ContainsKey(chat.ChatId))
                 {
-                    localOrderState.AiRepliedMsgIds.Add(chat.NodeMsgId);
+                    if (chat.NodeMsgId > 0) localOrderState.AiRepliedMsgIds.Add(chat.NodeMsgId);
                     SaveLocalOrdersState();
                     if (forceCheckTopRead)
                         AppendLog($"[ИИ-чат {chat.Username}] Пропущено (чат на ручном управлении).");
@@ -3895,60 +4084,6 @@ public partial class MainWindow
                     continue;
                 }
 
-                if (core.Cfg.AiChatAutoPauseOnManual)
-                {
-                    long resumeAfter = localOrderState.ManualResumeAfterMsgId.TryGetValue(chat.ChatId, out var ra) ? ra : 0;
-                    var (shouldPause, _) = FunPayDirectClient.ShouldAutoPauseForManualReply(recent, fpClient.MyUserId, resumeAfter);
-                    if (shouldPause)
-                    {
-                        localOrderState.ManualChats[chat.ChatId] = chat.Username;
-                        localOrderState.AiRepliedMsgIds.Add(chat.NodeMsgId);
-                        SaveLocalOrdersState();
-                        UpdateAiChatQuickControls();
-                        RebuildFilteredOrderCards();
-                        AppendLog($"[ИИ-чат {chat.Username}] Обнаружен твой ручной ответ — ИИ поставлен на паузу в этом чате.");
-                        continue;
-                    }
-                }
-
-                var maxPendingAge = forceCheckTopRead ? TimeSpan.FromHours(12) : TimeSpan.FromMinutes(45);
-                var pendingBuyerMsgs = FunPayDirectClient.FindPendingBuyerMessages(
-                    recent,
-                    fpClient.MyUserId,
-                    localOrderState.AiRepliedMsgIds,
-                    localOrderState.AiOwnSentMsgIds,
-                    maxPendingAge,
-                    nowUtc);
-
-                void MarkTurnHandled()
-                {
-                    localOrderState.AiRepliedMsgIds.Add(chat.NodeMsgId);
-                    foreach (var pm in pendingBuyerMsgs)
-                        localOrderState.AiRepliedMsgIds.Add(pm.Id);
-                }
-
-                if (pendingBuyerMsgs.Count == 0)
-                {
-                    localOrderState.AiRepliedMsgIds.Add(chat.NodeMsgId);
-                    SaveLocalOrdersState();
-                    if (forceCheckTopRead)
-                        AppendLog($"[ИИ-чат {chat.Username}] Пропущено (нет новых неотвеченных вопросов покупателя).");
-                    continue;
-                }
-
-                var targetBuyerMsg = pendingBuyerMsgs[^1];
-                var combinedBuyerText = string.Join("\n", pendingBuyerMsgs
-                    .Select(m => (m.Text ?? "").Trim())
-                    .Where(s => !string.IsNullOrEmpty(s)));
-                var lastBuyerLine = string.IsNullOrWhiteSpace(combinedBuyerText) ? chat.LastMsg : combinedBuyerText;
-                if (OrderAiParser.IsOffTopicOrInjection(lastBuyerLine))
-                {
-                    MarkTurnHandled();
-                    SaveLocalOrdersState();
-                    AppendLog($"[ИИ-чат {chat.Username}] Пропущено (оффтоп/фильтр): {lastBuyerLine}");
-                    continue;
-                }
-
                 var activeOrder = currentOrders.FirstOrDefault(o =>
                     o.FunPayStatus == "PAID" &&
                     ((fpClient.TryGetNumericChatId(o.ChatNode, out var orderChatId) && orderChatId == chat.ChatId) ||
@@ -3956,14 +4091,6 @@ public partial class MainWindow
 
                 var myLots = await fpClient.FetchMyLotsAsync();
                 var viewing = await fpClient.FetchChatViewingAsync(chat.ChatId);
-                var pendingIds = pendingBuyerMsgs.Select(m => m.Id).ToHashSet();
-                var filteredHistory = recent.Where(m =>
-                    pendingIds.Contains(m.Id) ||
-                    m.Author == fpClient.MyUserId ||
-                    m.Author == 0 ||
-                    !OrderAiParser.IsPromptInjection(m.Text));
-                var transcript = FunPayDirectClient.BuildTranscript(filteredHistory, fpClient.MyUserId, maxChars: 12000);
-
                 FunPayLotPageInfo fetchedLotPage = null;
                 if (viewing.LookingKind == "lots" && !string.IsNullOrEmpty(viewing.LookingOfferId))
                 {
@@ -3985,16 +4112,87 @@ public partial class MainWindow
                     fpClient.MyUserId,
                     knownLotCtx);
 
+                // Не засоряем список ручных чатов чужими играми (аренда Dota 2, дизайн и т.д.)
                 if (!matched)
                 {
                     if (!string.IsNullOrWhiteSpace(viewing.LookingLink))
                         localOrderState.KnownGtaChats.Remove(chat.ChatId);
-                    MarkTurnHandled();
+                    if (chat.NodeMsgId > 0) localOrderState.AiRepliedMsgIds.Add(chat.NodeMsgId);
                     SaveLocalOrdersState();
-                    AppendLog($"[ИИ-чат {chat.Username}] Пропущено ({matchReason})");
+                    if (forceCheckTopRead || !string.IsNullOrWhiteSpace(viewing.LookingLink))
+                        AppendLog($"[ИИ-чат {chat.Username}] Пропущено ({matchReason})");
                     continue;
                 }
                 localOrderState.KnownGtaChats[chat.ChatId] = lotContext;
+
+                if (core.Cfg.AiChatAutoPauseOnManual)
+                {
+                    long resumeAfter = localOrderState.ManualResumeAfterMsgId.TryGetValue(chat.ChatId, out var ra) ? ra : 0;
+                    var (shouldPause, _) = FunPayDirectClient.ShouldAutoPauseForManualReply(
+                        recent, fpClient.MyUserId, resumeAfter, referenceNowUtc: nowUtc, maxManualAge: TimeSpan.FromMinutes(25));
+                    if (shouldPause)
+                    {
+                        localOrderState.ManualChats[chat.ChatId] = chat.Username;
+                        if (chat.NodeMsgId > 0) localOrderState.AiRepliedMsgIds.Add(chat.NodeMsgId);
+                        SaveLocalOrdersState();
+                        UpdateAiChatQuickControls();
+                        RebuildFilteredOrderCards();
+                        AppendLog($"[ИИ-чат {chat.Username}] Обнаружен твой ручной ответ — ИИ поставлен на паузу в этом чате (данные заказа продолжают записываться).");
+                        continue;
+                    }
+                }
+
+                var maxPendingAge = (forceCheckTopRead || forceSpecificChatId > 0) ? TimeSpan.FromHours(12) : TimeSpan.FromMinutes(45);
+                var pendingBuyerMsgs = FunPayDirectClient.FindPendingBuyerMessages(
+                    recent,
+                    fpClient.MyUserId,
+                    localOrderState.AiRepliedMsgIds,
+                    localOrderState.AiOwnSentMsgIds,
+                    maxPendingAge,
+                    nowUtc);
+
+                void MarkTurnHandled()
+                {
+                    if (chat.NodeMsgId > 0) localOrderState.AiRepliedMsgIds.Add(chat.NodeMsgId);
+                    foreach (var pm in pendingBuyerMsgs)
+                        localOrderState.AiRepliedMsgIds.Add(pm.Id);
+                }
+
+                if (pendingBuyerMsgs.Count == 0)
+                {
+                    if (chat.NodeMsgId > 0) localOrderState.AiRepliedMsgIds.Add(chat.NodeMsgId);
+                    SaveLocalOrdersState();
+                    if (forceCheckTopRead)
+                        AppendLog($"[ИИ-чат {chat.Username}] Пропущено (нет новых неотвеченных вопросов покупателя).");
+                    continue;
+                }
+
+                var combinedBuyerText = string.Join("\n", pendingBuyerMsgs
+                    .Select(m => (m.Text ?? "").Trim())
+                    .Where(s => !string.IsNullOrEmpty(s)));
+                var lastBuyerLine = string.IsNullOrWhiteSpace(combinedBuyerText) ? chat.LastMsg : combinedBuyerText;
+                if (activeOrder == null && OrderAiParser.IsOffTopicOrInjection(lastBuyerLine))
+                {
+                    MarkTurnHandled();
+                    SaveLocalOrdersState();
+                    AppendLog($"[ИИ-чат {chat.Username}] Пропущено (оффтоп/фильтр): {lastBuyerLine}");
+                    continue;
+                }
+                if (OrderAiParser.IsPromptInjection(lastBuyerLine))
+                {
+                    MarkTurnHandled();
+                    SaveLocalOrdersState();
+                    AppendLog($"[ИИ-чат {chat.Username}] Пропущено (инъекция): {lastBuyerLine}");
+                    continue;
+                }
+
+                var pendingIds = pendingBuyerMsgs.Select(m => m.Id).ToHashSet();
+                var filteredHistory = recent.Where(m =>
+                    pendingIds.Contains(m.Id) ||
+                    m.Author == fpClient.MyUserId ||
+                    m.Author == 0 ||
+                    !OrderAiParser.IsPromptInjection(m.Text));
+                var transcript = FunPayDirectClient.BuildTranscript(filteredHistory, fpClient.MyUserId, maxChars: 12000);
 
                 bool gtaCmdMentioned = recent.Any(m =>
                     (m.Text ?? "").Contains("!гта", StringComparison.OrdinalIgnoreCase));
@@ -4227,8 +4425,16 @@ public partial class MainWindow
         var headerBtns = new StackPanel { Orientation = Orientation.Horizontal };
         DockPanel.SetDock(headerBtns, Dock.Right);
 
+        var btnToggleModalAi = new Button
+        {
+            Style = (Style)FindResource("Small"),
+            Content = vm.IsManualChat ? "▶ Вернуть ИИ" : "✋ Пауза ИИ",
+            Margin = new Thickness(0, 0, 8, 0),
+            Visibility = vm.IsTest ? Visibility.Collapsed : Visibility.Visible,
+        };
         var btnRefreshChat = new Button { Style = (Style)FindResource("Small"), Content = "🔄 Обновить", Margin = new Thickness(0, 0, 8, 0) };
         var btnOpenBrowser = new Button { Style = (Style)FindResource("Small"), Content = "Заказ ↗", Visibility = vm.OrderUrlVisibility };
+        headerBtns.Children.Add(btnToggleModalAi);
         headerBtns.Children.Add(btnRefreshChat);
         headerBtns.Children.Add(btnOpenBrowser);
         header.Children.Add(headerBtns);
@@ -4373,6 +4579,38 @@ public partial class MainWindow
             }
         }
 
+        btnToggleModalAi.Click += async (_, _) =>
+        {
+            btnToggleModalAi.IsEnabled = false;
+            try
+            {
+                if (!fpClient.TryGetNumericChatId(vm.ChatNode, out var mcid) && !string.IsNullOrEmpty(vm.ChatNode))
+                {
+                    await fpClient.FetchChatHistoriesAsync(new List<string> { vm.ChatNode });
+                    fpClient.TryGetNumericChatId(vm.ChatNode, out mcid);
+                }
+                if (mcid > 0)
+                {
+                    if (localOrderState.ManualChats.ContainsKey(mcid))
+                    {
+                        await ResumeAiForChatAsync(mcid, vm.Buyer, triggerImmediateCheck: true);
+                        btnToggleModalAi.Content = "✋ Пауза ИИ";
+                    }
+                    else
+                    {
+                        localOrderState.ManualChats[mcid] = vm.Buyer;
+                        SaveLocalOrdersState();
+                        UpdateAiChatQuickControls();
+                        RebuildFilteredOrderCards();
+                        btnToggleModalAi.Content = "▶ Вернуть ИИ";
+                    }
+                }
+            }
+            finally
+            {
+                btnToggleModalAi.IsEnabled = true;
+            }
+        };
         btnRefreshChat.Click += async (_, _) => await LoadChatAsync();
         btnOpenBrowser.Click += (_, _) => OrderOpenUrl_Click(sender, e);
         btnSend.Click += async (_, _) => await SendNowAsync();
@@ -4490,8 +4728,11 @@ public partial class MainWindow
         }
     }
 
+    readonly HashSet<string> loggedAiOrderSnapshots = new();
+
     async Task EnrichOrdersWithAiAsync(List<OrderDto> orders)
     {
+        // ИИ-парсер заказов работает ВСЕГДА (даже когда автоответчик в чате на паузе или ты ответил вручную!)
         var active = orders.Where(o => o.FunPayStatus == "PAID" && o.Step != "done").Take(10).ToList();
         if (active.Count == 0) return;
 
@@ -4500,11 +4741,26 @@ public partial class MainWindow
             try
             {
                 var ai = await OrderAiParser.ParseOrderAsync(core.Cfg, o.Id, o.Desc, o.ChatTranscript);
-                if (ai != null) ApplyAiToOrder(o, ai);
+                if (ai != null)
+                {
+                    ApplyAiToOrder(o, ai);
+                    var snap = $"{o.Id}|{o.Platform}|{o.Edition}|{o.LevelText}|{o.AiLogin}|{!string.IsNullOrEmpty(o.AiPassword)}|{o.Code}";
+                    if ((!string.IsNullOrEmpty(o.Platform) || !string.IsNullOrEmpty(o.AiLogin)) && loggedAiOrderSnapshots.Add(snap))
+                    {
+                        var parts = new List<string>();
+                        if (!string.IsNullOrEmpty(o.Platform)) parts.Add(o.Platform);
+                        if (!string.IsNullOrEmpty(o.Edition)) parts.Add(o.Edition);
+                        parts.Add(o.LevelText);
+                        if (!string.IsNullOrEmpty(o.AiLogin)) parts.Add($"логин: {o.AiLogin}");
+                        if (!string.IsNullOrEmpty(o.AiPassword)) parts.Add("пароль: ✔");
+                        if (!string.IsNullOrEmpty(o.Code)) parts.Add($"код: {o.Code}");
+                        Dispatcher.BeginInvoke(() => AppendLog($"[#{o.Id} {o.Buyer}] 🤖 ИИ записал данные заказа: {string.Join(" · ", parts)}"));
+                    }
+                }
             }
             catch (Exception ex)
             {
-                AppendLog($"[#{o.Id}] ИИ: {ex.Message}");
+                Dispatcher.BeginInvoke(() => AppendLog($"[#{o.Id}] ИИ-парсер: {ex.Message}"));
             }
         }));
     }
@@ -4525,12 +4781,18 @@ public partial class MainWindow
             o.Level = ai.Level.Value;
             o.LevelText = $"{ai.Level.Value} LVL";
         }
+        else
+        {
+            // Сбрасываем возможный ложный уровень из цифр логина/пароля, если нейросеть подтвердила, что уровень не указан
+            o.Level = null;
+            o.LevelText = "Уточняется";
+        }
         if (!string.IsNullOrWhiteSpace(ai.Login)) o.AiLogin = ai.Login;
         if (!string.IsNullOrWhiteSpace(ai.Password)) o.AiPassword = ai.Password;
-        if (!string.IsNullOrWhiteSpace(ai.Login) && !string.IsNullOrWhiteSpace(ai.Password))
-            o.Creds = $"{ai.Login} {ai.Password}";
-        else if (!string.IsNullOrWhiteSpace(ai.Login) && string.IsNullOrWhiteSpace(o.Creds))
-            o.Creds = ai.Login;
+        if (!string.IsNullOrWhiteSpace(o.AiLogin) && !string.IsNullOrWhiteSpace(o.AiPassword))
+            o.Creds = $"{o.AiLogin} {o.AiPassword}";
+        else if (!string.IsNullOrWhiteSpace(o.AiLogin) && string.IsNullOrWhiteSpace(o.Creds))
+            o.Creds = o.AiLogin;
 
         if (!string.IsNullOrWhiteSpace(ai.Code)) o.Code = ai.Code;
         if (ai.AmountUsd.HasValue && ai.AmountUsd.Value > 0 && o.AmountUsd == null)

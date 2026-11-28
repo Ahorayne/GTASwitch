@@ -72,7 +72,7 @@ public class Config
     public bool AiHumanizer { get; set; } = true;
     public string AiChatAllowedLots { get; set; } = "";
     public string AiChatLotFilter { get; set; } = "gta, гта, grand theft auto, ангар, прокачка";
-    public string AiChatRules { get; set; } = "Ты — дружелюбный и честный ИИ-помощник продавца GTA 5 Online на FunPay. Общайся на «ты», живо и по-простому (на языке покупателя), без канцелярита. Если спрашивают «ты ИИ / бот / человек?» — честно говори, что ты ИИ-помощник продавца, а сам заказ делает продавец. Не выдумывай цены, скидки, точное время ожидания/очереди прямо сейчас или услуги, которых нет в списке лотов — если не уверен, честно скажи, что лучше уточнить у продавца. Продаём прокачку и валюту GTA 5 Online на ПК (Steam, Epic Games, Rockstar; Legacy и Enhanced; консоли не делаем). Отвечай по фактам из активных лотов и команды !гта из истории чата. Риск бана минимальный, но честно предупреждай, что при любой накрутке риск не нулевой. Если просят написать скрипт/код/домашку/перевод или заходят про политику, религию, агрессию, 18+ или сделки мимо FunPay — вежливо и без духоты отказывай; на лёгкие обычные темы по играм или жизни можно коротко и дружелюбно поболтать. Про !гта проси один раз перед покупкой по делу; не повторяй прошлые ответы и не вставляй про ангар/30 млн, если про вывод не спрашивали. До оплаты логин, пароль и коды не проси.";
+    public string AiChatRules { get; set; } = "Ты — дружелюбный и честный ИИ-помощник продавца GTA 5 Online на FunPay. Общайся на «ты», живо и по-простому (на языке покупателя), без канцелярита. Если спрашивают «ты ИИ / бот / человек?» — честно говори, что ты ИИ-помощник продавца, а сам заказ делает продавец. Не выдумывай цены, скидки, точное время ожидания/очереди прямо сейчас или услуги, которых нет в списке лотов — если не уверен, честно скажи, что лучше уточнить у продавца. Продаём прокачку и валюту GTA 5 Online на ПК (Steam, Epic Games, Rockstar; Legacy и Enhanced; консоли не делаем). В разделе «Деньги» 1 кк = 1 млн GTA$ (цена ~0.03–0.035 ₽ за 1 кк, от 100 ₽ ≈ 3.3 млрд $ чисто валютой без уровня и анлоков), поэтому если покупатель пишет по валюте, с витрины «ОТ 1 ₽» или спрашивает что выгоднее взять — дружелюбно советуй подходящие готовые пакеты из раздела «Услуги» под его платформу (например, 5 млрд $ за ~150 ₽, 10 млрд $ за ~200 ₽ и выше — там сразу включены уровень 1–8000 и все разблокировки) и давай прямую ссылку на нужный лот из каталога. Риск бана минимальный, но честно предупреждай, что при любой накрутке риск не нулевой. Если просят написать скрипт/код/домашку/перевод или заходят про политику, религию, агрессию, 18+ или сделки мимо FunPay — вежливо и без духоты отказывай; на лёгкие обычные темы по играм или жизни можно коротко и дружелюбно поболтать. Про !гта проси один раз перед покупкой по делу; не повторяй прошлые ответы и не вставляй про ангар/30 млн, если про вывод не спрашивали. До оплаты логин, пароль и коды не проси, а после оплаты помоги уточнить платформу (где куплена игра), версию (Legacy/Enhanced), желаемый уровень и данные для входа.";
     public string MsgAskCode1 { get; set; } = DefaultAskCode1;
     public string MsgAskCodeRepeat { get; set; } = DefaultAskCodeRepeat;
     public string MsgOrderDone { get; set; } = DefaultOrderDone;
@@ -633,8 +633,8 @@ public partial class Core
             ? new[] { e.SteamAppId }
             : Cfg.Editions.Select(x => x.SteamAppId).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().DefaultIfEmpty("3240220").ToArray();
 
-        if (Cfg.ForceEnglish)
-            EnsureGameCommandlineEnglish(e);
+        if (Cfg.ForceEnglish || Cfg.DisableBattlEye)
+            EnsureGameCommandlineFlags(e);
 
         return p switch
         {
@@ -650,14 +650,14 @@ public partial class Core
         var steamIds = Cfg.Editions.Select(x => x.SteamAppId).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().ToList();
         if (!steamIds.Contains("3240220")) steamIds.Add("3240220");
         if (!steamIds.Contains("271590")) steamIds.Add("271590");
-        var lang = Cfg.ForceEnglish ? EnsureGameCommandlineEnglish(null) : "";
+        var lang = (Cfg.ForceEnglish || Cfg.DisableBattlEye) ? EnsureGameCommandlineFlags(null) : "";
         var s = EnsureSteamLaunchFlags(steamIds, Cfg.DisableBattlEye, Cfg.ForceEnglish);
         var e = EnsureEpicLaunchFlags(Cfg.DisableBattlEye, Cfg.ForceEnglish);
         var r = EnsureRockstarNoBattlEyeNote();
         return string.IsNullOrEmpty(lang) ? $"{s}; {e}; {r}" : $"{lang}; {s}; {e}; {r}";
     }
 
-    string EnsureGameCommandlineEnglish(Edition e)
+    string EnsureGameCommandlineFlags(Edition e)
     {
         var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         IEnumerable<Edition> eds = e != null ? new[] { e } : Cfg.Editions;
@@ -676,7 +676,7 @@ public partial class Core
             {
                 var cmdPath = Path.Combine(dir, "commandline.txt");
                 var orig = File.Exists(cmdPath) ? File.ReadAllText(cmdPath, Encoding.UTF8) : "";
-                var next = UpdateCommandlineTxt(orig, true);
+                var next = UpdateCommandlineTxt(orig, Cfg.ForceEnglish, Cfg.DisableBattlEye);
                 if (!string.Equals(orig, next, StringComparison.Ordinal))
                 {
                     File.WriteAllText(cmdPath, next, new UTF8Encoding(false));
@@ -685,24 +685,36 @@ public partial class Core
             }
             catch { }
         }
-        if (count > 0) Log($"commandline.txt: прописан -uilanguage american в {count} папках игры.");
-        return $"EN: {count} папок";
+        if (count > 0)
+        {
+            var flagsDesc = string.Join(" ", new[] { Cfg.DisableBattlEye ? "-nobattleye" : null, Cfg.ForceEnglish ? "-uilanguage american" : null }.Where(x => x != null));
+            Log($"commandline.txt: прописан {flagsDesc} в {count} папках игры.");
+        }
+        return $"commandline.txt: {count} папок";
     }
 
-    public static string UpdateCommandlineTxt(string existing, bool forceEnglish)
+    public static string UpdateCommandlineTxt(string existing, bool forceEnglish, bool noBattlEye = false)
     {
-        if (!forceEnglish) return existing ?? "";
+        if (!forceEnglish && !noBattlEye) return existing ?? "";
         var lines = (existing ?? "").Replace("\r\n", "\n")
             .Split('\n')
             .Select(l => l.Trim())
             .Where(l => l.Length > 0)
             .ToList();
 
-        lines.RemoveAll(l =>
-            Regex.IsMatch(l, @"^-uilanguage(\s+.*)?$", RegexOptions.IgnoreCase) ||
-            string.Equals(l, "-english", StringComparison.OrdinalIgnoreCase));
-        lines.Add("-uilanguage american");
-        return string.Join("\r\n", lines) + "\r\n";
+        if (noBattlEye)
+        {
+            lines.RemoveAll(l => string.Equals(l, "-nobattleye", StringComparison.OrdinalIgnoreCase));
+            lines.Add("-nobattleye");
+        }
+        if (forceEnglish)
+        {
+            lines.RemoveAll(l =>
+                Regex.IsMatch(l, @"^-uilanguage(\s+.*)?$", RegexOptions.IgnoreCase) ||
+                string.Equals(l, "-english", StringComparison.OrdinalIgnoreCase));
+            lines.Add("-uilanguage american");
+        }
+        return lines.Count > 0 ? string.Join("\r\n", lines) + "\r\n" : "";
     }
 
     public static string MergeLaunchArgs(string existing, bool noBattlEye, bool forceEnglish)

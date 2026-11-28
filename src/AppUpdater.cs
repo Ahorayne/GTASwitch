@@ -45,7 +45,7 @@ public sealed class ReleaseCheckResult
 
 public static class AppUpdater
 {
-    public const string CurrentVersion = "1.2.1";
+    public const string CurrentVersion = "1.2.2";
     public const string DefaultGitHubRepo = "Ahorayne/GTASwitch";
 
     static readonly HttpClient Http = CreateClient();

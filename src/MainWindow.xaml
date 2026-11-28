@@ -55,7 +55,7 @@
               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Text="GTA SWITCHER" FontSize="16" FontWeight="Black" Foreground="{StaticResource Text}"/>
                 <Border Background="{StaticResource Surface2}" BorderBrush="{StaticResource Border}" BorderThickness="1" CornerRadius="5" Padding="5,1" Margin="7,1,0,0" VerticalAlignment="Center">
-                  <TextBlock x:Name="sideVerBadge" Text="v1.2.1" FontSize="10" FontFamily="Consolas" Foreground="{StaticResource Muted}"/>
+                  <TextBlock x:Name="sideVerBadge" Text="v1.2.2" FontSize="10" FontFamily="Consolas" Foreground="{StaticResource Muted}"/>
                 </Border>
               </StackPanel>
               <TextBlock Text="FunPay · ИИ · Лаунчеры" Style="{StaticResource Sub}" FontSize="11.2"/>
