@@ -3368,7 +3368,7 @@ public partial class MainWindow
         });
         topInfo.Children.Add(new TextBlock
         {
-            Text = "Закроет процессы RGL, полностью удалит Rockstar Games Launcher и Social Club SDK, очистит папки Social Club в Документах (включая OneDrive / перенесённые папки) и тихо установит свежий лаунчер заново. Игры и сохранения GTA V не затрагиваются.",
+            Text = "Закроет процессы RGL, полностью удалит Rockstar Games Launcher и Social Club SDK, очистит папки Social Club в Документах (включая OneDrive / перенесённые папки) и тихо установит свежий лаунчер заново. База установленных игр RGL (titles.dat, settings_machine.dat), сами игры и сохранения GTA V сохраняются и восстанавливаются.",
             Foreground = Res("Muted"),
             FontSize = 12.5,
             Margin = new Thickness(0, 0, 0, 10),

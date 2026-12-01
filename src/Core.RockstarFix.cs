@@ -113,7 +113,6 @@ public partial class Core
             if (!string.IsNullOrWhiteSpace(progData))
             {
                 AddIfExists(Path.Combine(progData, "Rockstar Games", "Social Club"));
-                AddIfExists(Path.Combine(progData, "Rockstar Games", "Launcher"));
                 AddIfExists(Path.Combine(progData, "Social Club"));
             }
         }
@@ -121,14 +120,84 @@ public partial class Core
         return result;
     }
 
-    /// Удаляет только папки Social Club и кэш Launcher (не трогая сохранения GTA V!).
+    public static readonly string[] PreservedProgramDataLauncherFiles =
+    {
+        "titles.dat",
+        "preqs.dat",
+        "recognised_titles.dat",
+        "settings_machine.dat",
+    };
+
+    public static string GetProgramDataRockstarLauncherDir()
+    {
+        var progData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+        return string.IsNullOrWhiteSpace(progData) ? "" : Path.Combine(progData, "Rockstar Games", "Launcher");
+    }
+
+    public static int BackupRockstarTitlesData(string sourceProgramDataLauncherDir, string backupDir, Action<string> log = null)
+    {
+        if (string.IsNullOrWhiteSpace(sourceProgramDataLauncherDir) || !Directory.Exists(sourceProgramDataLauncherDir))
+            return 0;
+        Directory.CreateDirectory(backupDir);
+        int count = 0;
+        foreach (var name in PreservedProgramDataLauncherFiles)
+        {
+            var src = Path.Combine(sourceProgramDataLauncherDir, name);
+            if (!File.Exists(src)) continue;
+            var dst = Path.Combine(backupDir, name);
+            File.Copy(src, dst, overwrite: true);
+            count++;
+        }
+        if (count > 0)
+            log?.Invoke($"[Фикс 1007] Сохранена резервная копия файлов RGL ({count} шт.): {backupDir}");
+        return count;
+    }
+
+    public static int RestoreRockstarTitlesData(string backupDir, string targetProgramDataLauncherDir, Action<string> log = null)
+    {
+        if (string.IsNullOrWhiteSpace(backupDir) || !Directory.Exists(backupDir) || string.IsNullOrWhiteSpace(targetProgramDataLauncherDir))
+            return 0;
+        Directory.CreateDirectory(targetProgramDataLauncherDir);
+        int count = 0;
+        foreach (var name in PreservedProgramDataLauncherFiles)
+        {
+            var src = Path.Combine(backupDir, name);
+            if (!File.Exists(src)) continue;
+            var dst = Path.Combine(targetProgramDataLauncherDir, name);
+            if (File.Exists(dst))
+            {
+                try { File.SetAttributes(dst, FileAttributes.Normal); } catch { }
+            }
+            File.Copy(src, dst, overwrite: true);
+            count++;
+        }
+        if (count > 0)
+            log?.Invoke($"[Фикс 1007] Восстановлена база установленных игр Rockstar ({string.Join(", ", PreservedProgramDataLauncherFiles.Where(f => File.Exists(Path.Combine(targetProgramDataLauncherDir, f))))}).");
+        return count;
+    }
+
+    /// Удаляет только папки Social Club и кэш Launcher (не трогая сохранения GTA V и ProgramData\Rockstar Games\Launcher\titles.dat!).
     public static int WipeRockstarCleanupDirs(IEnumerable<string> customDocRoots = null, bool includeAppData = true, Action<string> log = null)
     {
         var targets = FindRockstarCleanupDirs(customDocRoots, includeAppData);
+        var protectedProgDataLauncher = "";
+        try
+        {
+            var pdl = GetProgramDataRockstarLauncherDir();
+            if (!string.IsNullOrWhiteSpace(pdl))
+                protectedProgDataLauncher = Path.GetFullPath(pdl).TrimEnd('\\');
+        }
+        catch { }
+
         int removed = 0;
         foreach (var dir in targets)
         {
-            var leaf = Path.GetFileName(dir.TrimEnd('\\'));
+            var fullDir = Path.GetFullPath(dir).TrimEnd('\\');
+            if (!string.IsNullOrEmpty(protectedProgDataLauncher) &&
+                fullDir.Equals(protectedProgDataLauncher, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var leaf = Path.GetFileName(fullDir);
             if (!leaf.Equals("Social Club", StringComparison.OrdinalIgnoreCase) &&
                 !leaf.Equals("Launcher", StringComparison.OrdinalIgnoreCase))
                 continue;
@@ -429,6 +498,10 @@ public partial class Core
 
         var installerPath = await ObtainRockstarInstallerAsync(progress, ct).ConfigureAwait(false);
 
+        var progDataLauncherDir = GetProgramDataRockstarLauncherDir();
+        var backupDir = Path.Combine(Root, "cache", "rgl_titles_backup");
+        int backedUp = BackupRockstarTitlesData(progDataLauncherDir, backupDir, Log);
+
         progress?.Invoke("2/4 · Полностью удаляю Rockstar Games Launcher и Social Club SDK…");
         await Task.Run(() => UninstallRockstarLauncherAndSdk(progress), ct).ConfigureAwait(false);
 
@@ -454,6 +527,16 @@ public partial class Core
                 throw new Exception("Превышено время ожидания установки Rockstar Games Launcher (3 мин).");
             }
         }, ct).ConfigureAwait(false);
+
+        if (backedUp > 0)
+        {
+            await Task.Run(() =>
+            {
+                KillAllRockstarProcessesAndService();
+                RestoreRockstarTitlesData(backupDir, progDataLauncherDir, Log);
+                DeleteDirectoryRobust(backupDir);
+            }, ct).ConfigureAwait(false);
+        }
 
         DetectRockstarDir();
         SaveConfig();
