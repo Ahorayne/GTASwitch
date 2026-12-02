@@ -2463,11 +2463,6 @@ public partial class MainWindow
         core.Cfg.MsgOrderDone = string.IsNullOrWhiteSpace(doneMsgBox?.Text) ? Config.DefaultOrderDone : doneMsgBox.Text.Trim();
 
         bool wantAutostart = chkAutoStartWindows.IsChecked == true;
-        if (wantAutostart && cliProxy.IsInstalled && !core.Cfg.AutoStartCliProxy)
-        {
-            core.Cfg.AutoStartCliProxy = true;
-            chkAutoCliProxy.IsChecked = true;
-        }
         if (wantAutostart != core.Cfg.AutoStartWithWindows || (wantAutostart && !TrayManager.IsWindowsAutostartEnabled()))
         {
             var exePath = Environment.ProcessPath;
